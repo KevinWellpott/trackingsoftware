@@ -17,6 +17,7 @@ import {
   CalendarX,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Clock,
   Copy,
@@ -34,7 +35,7 @@ import {
   X,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 // Call-Modus (Redesign Phase 5): eine Liste Lead für Lead durchtelefonieren.
@@ -287,7 +288,22 @@ const HIST_LABEL: Record<string, string> = {
 
 type Tray = "termin" | "rueckruf" | "tot" | "ne3" | null;
 type Verlauf = { rows: PhoneHistoryRow[]; available: boolean };
-type Toast = { key: number; text: string; name: string; undo: boolean };
+/**
+ * Art eines Ergebnisses — trägt am Handy die Farbe von Meldung, Knopf und
+ * Erledigt-Badge (Termin grün, Nicht erreicht amber, Tot rot …). Am Desktop
+ * bleibt die Ansicht wie sie ist; die Farben greifen nur unter 768px.
+ */
+type ErgebnisArt = "termin" | "rueckruf" | "nicht_erreicht" | "kein_termin" | "dead" | "skip";
+type Toast = { key: number; text: string; name: string; undo: boolean; art: ErgebnisArt };
+
+const ERGEBNIS_ICON: Record<ErgebnisArt, typeof Check> = {
+  termin: CalendarPlus,
+  rueckruf: PhoneForwarded,
+  nicht_erreicht: Voicemail,
+  kein_termin: CalendarX,
+  dead: PhoneOff,
+  skip: SkipForward,
+};
 type Pending = { key: number; id: string; timer: ReturnType<typeof setTimeout>; run: () => void; revert: () => void };
 
 /**
@@ -474,6 +490,7 @@ export function CallModeRunner({
   // Was in dieser Session schon ein Ergebnis bekam: Lead-ID → Ergebnis-Wort.
   // Bleibt blass an seinem Platz stehen, statt aus der Liste zu verschwinden.
   const [erledigt, setErledigt] = useState<Record<string, string>>({});
+  const [erledigtArt, setErledigtArt] = useState<Record<string, ErgebnisArt>>({});
   const [gruppen, setGruppen] = useState<Record<string, Gruppe>>({});
   const [verlauf, setVerlauf] = useState<Record<string, Verlauf>>({});
   const [toast, setToast] = useState<Toast | null>(null);
@@ -499,6 +516,29 @@ export function CallModeRunner({
   const toastKey = useRef(0);
   const callLinkRef = useRef<HTMLAnchorElement>(null);
   const historyInFlight = useRef<Set<string>>(new Set());
+
+  // Höhe des Ergebnis-Docks als CSS-Variable: Am Handy sitzen Meldung und
+  // Hinweise genau darüber — auch wenn das Termin-Fach das Dock hoch macht.
+  // Vorher stand die Meldung auf fester Höhe und lag über „Anrufen“.
+  // Callback-Ref statt Effect: Das Dock kommt und geht mit dem aktuellen Lead.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const dockObserver = useRef<ResizeObserver | null>(null);
+  const dockRef = useCallback((dock: HTMLDivElement | null) => {
+    dockObserver.current?.disconnect();
+    dockObserver.current = null;
+    // `closest` statt rootRef: Kind-Refs hängen vor denen der Eltern.
+    const root = (dock?.closest(".cm") as HTMLElement | null) ?? rootRef.current;
+    if (!root) return;
+    if (!dock || typeof ResizeObserver === "undefined") {
+      root.style.removeProperty("--cm-dock-h");
+      return;
+    }
+    const ro = new ResizeObserver(() => {
+      root.style.setProperty("--cm-dock-h", `${Math.round(dock.getBoundingClientRect().height)}px`);
+    });
+    ro.observe(dock);
+    dockObserver.current = ro;
+  }, []);
 
   // Fokus-Modus: Solange der Dialer offen ist, weichen Seitenleiste und
   // Tab-Leiste (globals.css §10, `body[data-dialer]`).
@@ -703,9 +743,9 @@ export function CallModeRunner({
     setOverrides((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
   }
 
-  function zeigeToast(text: string, name: string, undo: boolean) {
+  function zeigeToast(text: string, name: string, undo: boolean, art: ErgebnisArt) {
     toastKey.current += 1;
-    setToast({ key: toastKey.current, text, name, undo });
+    setToast({ key: toastKey.current, text, name, undo, art });
     return toastKey.current;
   }
 
@@ -762,11 +802,17 @@ export function CallModeRunner({
     setToast(null);
   }
 
-  function markErledigt(id: string, label: string | null) {
+  function markErledigt(id: string, label: string | null, art?: ErgebnisArt) {
     setErledigt((prev) => {
       const next = { ...prev };
       if (label === null) delete next[id];
       else next[id] = label;
+      return next;
+    });
+    setErledigtArt((prev) => {
+      const next = { ...prev };
+      if (label === null || !art) delete next[id];
+      else next[id] = art;
       return next;
     });
   }
@@ -805,7 +851,7 @@ export function CallModeRunner({
       status: outcome,
       ...(callbackAtVal ? { callback_at: berlinInputToIso(callbackAtVal) } : {}),
     });
-    markErledigt(id, label);
+    markErledigt(id, label, outcome);
     setError(null);
     setNotice(null);
     setCallbackAt("");
@@ -862,7 +908,7 @@ export function CallModeRunner({
         });
       })();
     };
-    const key = zeigeToast(label, name, true);
+    const key = zeigeToast(label, name, true, outcome);
     pendingRef.current = {
       key,
       id,
@@ -926,7 +972,7 @@ export function CallModeRunner({
     if (!current) return;
     const name = current.company ?? current.phone ?? "Lead";
     goto(currentIndex + 1);
-    zeigeToast("übersprungen · bleibt in der Liste", name, false);
+    zeigeToast("übersprungen · bleibt in der Liste", name, false, "skip");
   }
 
   /**
@@ -962,7 +1008,7 @@ export function CallModeRunner({
       }
       const label = `Termin ${formatTermin(berlinInputToIso(at)) ?? ""}`.trim();
       setField(lead.id, { status: "termin", appointment_set: true });
-      markErledigt(lead.id, label);
+      markErledigt(lead.id, label, "termin");
       // Ein bestehendes Setting neu terminiert (No-Show) ist eine Anwahl, aber
       // kein neu GELEGTER Termin.
       const neu = lead.status !== "termin";
@@ -978,7 +1024,7 @@ export function CallModeRunner({
         return n;
       });
       advance();
-      zeigeToast(label, lead.company ?? lead.phone ?? "Lead", false);
+      zeigeToast(label, lead.company ?? lead.phone ?? "Lead", false, "termin");
       router.refresh();
     });
   }
@@ -1080,7 +1126,7 @@ export function CallModeRunner({
   const telHref = current?.phone ? `tel:${current.phone.replace(/[^\d+]/g, "")}` : null;
 
   return (
-    <div className="cm">
+    <div className="cm" ref={rootRef}>
       {/* ══ Kopfleiste ══ */}
       <header className="cm-bar glass">
         <div className="cm-bar-who">
@@ -1149,16 +1195,53 @@ export function CallModeRunner({
         </div>
       </header>
 
-      {notice && !error && (
-        <div role="status" className="cm-banner">
-          {notice}
-        </div>
-      )}
-      {error && (
-        <div role="alert" className="cm-banner" data-tone="error">
-          {error}
-        </div>
-      )}
+      {/* Meldungen: Am Desktop `display: contents` — Hinweise stehen oben im
+          Fluss, die Rückgängig-Meldung schwebt unten. Am Handy liegen alle
+          zusammen als Stapel direkt über dem Ergebnis-Dock, also dort, wo der
+          Daumen gerade getippt hat. */}
+      <div className="cm-meldungen">
+        {notice && !error && (
+          <div role="status" className="cm-banner">
+            <TriangleAlert size={15} aria-hidden className="cm-banner-ic" />
+            <span>{notice}</span>
+            <button type="button" className="cm-banner-x" onClick={() => setNotice(null)} aria-label="Hinweis schließen">
+              <X size={15} />
+            </button>
+          </div>
+        )}
+        {error && (
+          <div role="alert" className="cm-banner" data-tone="error">
+            <TriangleAlert size={15} aria-hidden className="cm-banner-ic" />
+            <span>{error}</span>
+            <button type="button" className="cm-banner-x" onClick={() => setError(null)} aria-label="Fehlermeldung schließen">
+              <X size={15} />
+            </button>
+          </div>
+        )}
+        {/* ── Meldung zum letzten Ergebnis, mit Rückgängig (T1) ── */}
+        {toast &&
+          (() => {
+            const Icon = ERGEBNIS_ICON[toast.art];
+            return (
+              <div className="cm-toast glass dense" role="status" key={toast.key} data-art={toast.art}>
+                <span className="cm-toast-ic" aria-hidden>
+                  <Icon size={16} />
+                </span>
+                <span className="cm-toast-txt">
+                  <b>{toast.name}</b>
+                  <span className="cm-toast-sep"> · </span>
+                  <span className="cm-toast-erg">{toast.text}</span>
+                </span>
+                {toast.undo && (
+                  <button type="button" className="ui-btn cm-toast-undo" data-variant="secondary" data-size="sm" onClick={undo}>
+                    Rückgängig <span className="dialer-kbd">Z</span>
+                  </button>
+                )}
+                {toast.undo && <i className="cm-toast-bar" style={{ animationDuration: `${UNDO_MS}ms` }} aria-hidden />}
+              </div>
+            );
+          })()}
+      </div>
 
       {leads.length === 0 ? (
         <div className="card dot-grid">
@@ -1188,6 +1271,19 @@ export function CallModeRunner({
               </div>
             ) : (
               <>
+                {/* Nur am Handy (wie vor dem Redesign): blättern, ohne zur
+                    Warteschlange unter der Karte zu scrollen. */}
+                <nav className="cm-mnav" aria-label="Lead wechseln">
+                  <button type="button" onClick={() => goto(currentIndex - 1)} disabled={currentIndex === 0}>
+                    <ChevronLeft size={16} aria-hidden /> Zurück
+                  </button>
+                  <span className="tnum">
+                    Lead {currentIndex + 1} / {filtered.length}
+                  </span>
+                  <button type="button" onClick={() => goto(currentIndex + 1)} disabled={currentIndex >= filtered.length - 1}>
+                    Weiter <ChevronRight size={16} aria-hidden />
+                  </button>
+                </nav>
                 <div className="cm-top">
                   {gruppeCurrent === "rueckruf" && current.callback_at ? (
                     <span className="badge" data-tone="warning">
@@ -1205,7 +1301,7 @@ export function CallModeRunner({
                   </span>
                   {current.target_group && <span className="badge badge-gray">{current.target_group}</span>}
                   {current.id in erledigt && (
-                    <span className="badge" data-tone="success">
+                    <span className="badge cm-done-badge" data-tone="success" data-art={erledigtArt[current.id]}>
                       <Check size={12} /> {erledigt[current.id]}
                     </span>
                   )}
@@ -1291,7 +1387,8 @@ export function CallModeRunner({
                     {currentVerlauf.rows.slice(0, 3).map((r, i) => {
                       const p = formatTerminParts(r.called_at);
                       return (
-                        <span key={`${r.attempt_no}-${i}`}>
+                        <span key={`${r.attempt_no}-${i}`} data-art={r.outcome}>
+                          <i className="cm-hist-dot" aria-hidden />
                           <span className="tnum">{p ? `${p.date} ${p.time}` : ""}</span> · {HIST_LABEL[r.outcome] ?? r.outcome}
                         </span>
                       );
@@ -1376,6 +1473,7 @@ export function CallModeRunner({
                       className="cm-qi"
                       data-active={active ? "true" : undefined}
                       data-done={done ? "" : undefined}
+                      data-art={done ? erledigtArt[l.id] : undefined}
                       onClick={() => waehle(l.id)}
                       style={{ height: vi.size, transform: `translateY(${vi.start}px)` }}
                     >
@@ -1417,7 +1515,7 @@ export function CallModeRunner({
 
       {/* ══ Ergebnis-Dock ══ */}
       {current && (
-        <div className="cm-dock glass dense" role="toolbar" aria-label="Ergebnis des Anrufs">
+        <div ref={dockRef} className="cm-dock glass dense" role="toolbar" aria-label="Ergebnis des Anrufs">
           {tray === "termin" && (
             <div className="cm-tray">
               <h4>
@@ -1507,7 +1605,7 @@ export function CallModeRunner({
                 <Button variant="ghost" size="sm" onClick={() => setTray(null)}>
                   Abbrechen
                 </Button>
-                <Button variant="primary" size="sm" loading={isPending} onClick={saveTermin} icon={<Check size={14} />}>
+                <Button variant="primary" size="sm" className="cm-tray-won" loading={isPending} onClick={saveTermin} icon={<Check size={14} />}>
                   Termin legen{termin.at.includes("T") ? ` · ${formatTermin(berlinInputToIso(termin.at)) ?? ""}` : ""}
                 </Button>
               </div>
@@ -1626,6 +1724,7 @@ export function CallModeRunner({
               type="button"
               className="dialer-outcome"
               data-tone="won"
+              data-art="termin"
               aria-expanded={tray === "termin"}
               disabled={isPending}
               onClick={() => openTray("termin")}
@@ -1636,6 +1735,7 @@ export function CallModeRunner({
             <button
               type="button"
               className="dialer-outcome"
+              data-art="nicht_erreicht"
               aria-expanded={tray === "ne3"}
               disabled={isPending}
               onClick={nichtErreicht}
@@ -1648,6 +1748,7 @@ export function CallModeRunner({
               type="button"
               className="dialer-outcome"
               data-tone="tot"
+              data-art="dead"
               aria-expanded={tray === "tot"}
               disabled={isPending}
               onClick={() => openTray("tot")}
@@ -1662,6 +1763,7 @@ export function CallModeRunner({
             <button
               type="button"
               className="dialer-outcome"
+              data-art="kein_termin"
               disabled={isPending}
               onClick={() => applyOutcome("kein_termin")}
             >
@@ -1692,21 +1794,6 @@ export function CallModeRunner({
           onWeiter={() => setAbschluss(null)}
           onBeenden={() => router.push(exitHref)}
         />
-      )}
-
-      {/* ── Toast mit Rückgängig (T1) ── */}
-      {toast && (
-        <div className="cm-toast glass dense" role="status" key={toast.key}>
-          <span>
-            <b>{toast.name}</b> · {toast.text}
-          </span>
-          {toast.undo && (
-            <button type="button" className="ui-btn" data-variant="secondary" data-size="sm" onClick={undo}>
-              Rückgängig <span className="dialer-kbd">Z</span>
-            </button>
-          )}
-          {toast.undo && <i className="cm-toast-bar" style={{ animationDuration: `${UNDO_MS}ms` }} aria-hidden />}
-        </div>
       )}
 
       {/* ── Bestätigungsdialog (Lead löschen) ── */}

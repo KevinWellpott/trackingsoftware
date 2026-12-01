@@ -5107,6 +5107,216 @@ a.nf-name:hover { color: var(--accent-text); }
   .cm-outs .dialer-outcome[data-tone="won"] { background: var(--grad-cta); color: var(--on-accent); box-shadow: var(--shadow-btn-primary); }
 }
 
+/* ── Call-Modus am Handy (01.12.): zurück zur Klarheit der Oktober-Version ──
+   Rückmeldung aus dem Einsatz: Die Glas-Fassung war am Handy schlechter als
+   die vorherige. Konkret: (1) Das Dock war durchsichtig, die Warteschlange
+   schien durch die Knöpfe. (2) „Termin“ stand im selben Orange wie
+   „Anrufen“ — zwei gleiche Flächen, keine Hauptsache. (3) „Überspringen“
+   hing allein in einer dritten Reihe. (4) Die Meldung zum letzten Ergebnis
+   lag auf fester Höhe ÜBER „Anrufen“, schnitt den Text ab und quetschte
+   „Rückgängig“. (5) Zurück/Weiter fehlte; geblättert wurde nur über die
+   Warteschlange unter der Karte.
+   Jetzt: deckendes Dock, jede Ergebnis-Art mit eigener Farbe (Termin grün,
+   Nicht erreicht amber, Kein Termin blau, Tot rot), zwei Reihen à drei, und
+   alle Meldungen als Stapel genau über dem Dock (Höhe per ResizeObserver in
+   --cm-dock-h). Am Desktop ändert sich nichts. */
+.cm-mnav { display: none; }
+.cm-meldungen { display: contents; }
+.cm-banner-ic,
+.cm-banner-x,
+.cm-toast-ic,
+.cm-hist-dot { display: none; }
+
+@media (max-width: 767px) {
+  /* ── Blättern oben in der Karte ── */
+  .cm-mnav {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin: -4px -2px 14px; padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .cm-mnav button {
+    display: inline-flex; align-items: center; gap: 4px;
+    height: 40px; padding: 0 14px 0 10px;
+    border: 0; border-radius: 12px;
+    background: var(--ctl); box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--ink); font-family: inherit; font-size: 14px; font-weight: 550;
+    cursor: pointer;
+  }
+  .cm-mnav button:last-child { padding: 0 10px 0 14px; }
+  .cm-mnav button:disabled { opacity: 0.4; cursor: default; }
+  .cm-mnav button:active:not(:disabled) { transform: scale(0.97); }
+  .cm-mnav > span { font-size: 13.5px; font-weight: 600; color: var(--ink-2); }
+
+  /* ── Dock: deckend ── */
+  .cm-dock.glass {
+    padding: 8px;
+    border-radius: 22px;
+    background: linear-gradient(180deg, var(--card-top), var(--card-bot));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: 0 0 0 1px var(--card-ring), 0 -6px 24px rgb(0 0 0 / 0.12), var(--card-sh);
+  }
+  .cm-dock.glass::after { display: none; }
+  .cm-dock-call { height: 54px; margin-bottom: 8px; border-radius: 16px; font-size: 16px; }
+
+  /* Zwei Reihen à drei: Termin (doppelt breit) · Nicht erreicht /
+     Kein Termin · Tot · Überspringen. */
+  .cm .cm-outs { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .cm .cm-outs .dialer-outcome {
+    height: 56px; min-width: 0; padding: 0 4px;
+    flex-direction: column; gap: 3px; justify-content: center;
+    border-radius: 14px;
+    font-size: 12.5px; font-weight: 650; line-height: 1.1; white-space: nowrap;
+  }
+  .cm .cm-outs .dialer-outcome > svg { display: block; width: 18px; height: 18px; flex-shrink: 0; }
+  .cm .cm-outs .dialer-outcome[data-art="termin"] { order: 1; grid-column: span 2; flex-direction: row; gap: 8px; font-size: 16px; }
+  .cm .cm-outs .dialer-outcome[data-art="termin"] > svg { width: 20px; height: 20px; }
+  .cm .cm-outs .dialer-outcome[data-art="nicht_erreicht"] { order: 2; }
+  .cm .cm-outs .dialer-outcome[data-art="kein_termin"] { order: 3; }
+  .cm .cm-outs .dialer-outcome[data-art="dead"] { order: 4; }
+  .cm .cm-outs .cm-skip { order: 5; }
+
+  /* Farben je Ergebnis — :hover mit, weil er nach dem Tippen kleben bleibt. */
+  .cm .cm-outs .dialer-outcome[data-art="termin"],
+  .cm .cm-outs .dialer-outcome[data-art="termin"]:hover:not(:disabled) {
+    color: #fff;
+    background: var(--grad-won);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 0 0 1px var(--ring-won), 0 6px 16px rgb(46 154 106 / 0.32);
+  }
+  .cm .cm-outs .dialer-outcome[data-art="nicht_erreicht"],
+  .cm .cm-outs .dialer-outcome[data-art="nicht_erreicht"]:hover:not(:disabled) {
+    color: var(--warning-fg); background: var(--warning-bg); box-shadow: inset 0 0 0 1px var(--warning-line);
+  }
+  .cm .cm-outs .dialer-outcome[data-art="kein_termin"],
+  .cm .cm-outs .dialer-outcome[data-art="kein_termin"]:hover:not(:disabled) {
+    color: var(--info-fg); background: var(--info-bg); box-shadow: inset 0 0 0 1px var(--info-line);
+  }
+  .cm .cm-outs .dialer-outcome[data-art="dead"],
+  .cm .cm-outs .dialer-outcome[data-art="dead"]:hover:not(:disabled) {
+    color: var(--danger-fg); background: var(--danger-bg) !important; box-shadow: inset 0 0 0 1px var(--danger-line);
+  }
+  .cm .cm-outs .cm-skip,
+  .cm .cm-outs .cm-skip:hover:not(:disabled) {
+    color: var(--ink-2); background: var(--ctl); box-shadow: inset 0 0 0 1px var(--line);
+  }
+  /* Offenes Fach: kräftiger Rand in der Farbe des Knopfs. */
+  .cm .cm-outs .dialer-outcome[aria-expanded="true"]:not([data-art="termin"]) { box-shadow: inset 0 0 0 2px currentColor; }
+  .cm .cm-outs .dialer-outcome[data-art="termin"][aria-expanded="true"] {
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 0 0 2px var(--card-top), 0 0 0 4px var(--success);
+  }
+
+  /* Fächer: große Abschlussknöpfe, „Termin legen“ grün wie „Termin“. */
+  .cm-tray-fin { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; }
+  .cm-tray-fin .ui-btn { min-height: 48px !important; justify-content: center; font-size: 15px; border-radius: 14px; }
+  .cm-tray-won.ui-btn[data-variant="primary"],
+  .cm-tray-won.ui-btn[data-variant="primary"]:hover:not(:disabled) {
+    color: #fff;
+    background: var(--grad-won);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 0 0 1px var(--ring-won);
+  }
+
+  /* ── Meldungen: Stapel direkt über dem Dock ── */
+  .cm-meldungen {
+    position: fixed; z-index: 80;
+    left: 8px; right: 8px;
+    bottom: calc(var(--cm-dock-h, 0px) + 16px + env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; gap: 6px;
+    pointer-events: none;
+  }
+  .cm-meldungen > * { pointer-events: auto; }
+
+  .cm-banner {
+    display: flex; align-items: flex-start; gap: 10px;
+    margin: 0; padding: 11px 6px 11px 14px; border-radius: 16px;
+    font-size: 14px; line-height: 1.35; color: var(--text-primary);
+    background: linear-gradient(180deg, var(--card-top), var(--card-bot));
+    box-shadow: 0 0 0 1px var(--warning-line), 0 10px 28px rgb(0 0 0 / 0.16);
+    animation: cm-meld-in 0.26s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  }
+  .cm-banner[data-tone="error"] {
+    color: var(--text-primary);
+    background: linear-gradient(180deg, var(--card-top), var(--card-bot));
+    box-shadow: 0 0 0 1px var(--danger-line), 0 10px 28px rgb(0 0 0 / 0.16);
+  }
+  .cm-banner > span { flex: 1; min-width: 0; }
+  .cm-banner-ic { display: block; flex-shrink: 0; margin-top: 2px; color: var(--warning-fg); }
+  .cm-banner[data-tone="error"] .cm-banner-ic { color: var(--danger-fg); }
+  .cm-banner-x {
+    display: grid; place-items: center; flex-shrink: 0;
+    width: 36px; height: 36px; margin: -8px 0;
+    border: 0; border-radius: 10px; background: transparent; color: var(--ink-2);
+  }
+
+  .cm-toast.glass {
+    position: relative; left: auto; bottom: auto; transform: none;
+    max-width: none; width: 100%; box-sizing: border-box;
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px;
+    padding: 10px 10px 12px;
+    border-radius: 18px;
+    background: linear-gradient(180deg, var(--card-top), var(--card-bot));
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+    box-shadow: 0 0 0 1px var(--card-ring), 0 10px 28px rgb(0 0 0 / 0.18);
+    animation: cm-meld-in 0.26s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  }
+  .cm-toast.glass::after { display: none; }
+  .cm-toast > .cm-toast-ic {
+    display: grid; place-items: center; width: 38px; height: 38px; padding: 0;
+    border-radius: 12px; background: var(--ctl); color: var(--ink-2); overflow: visible;
+  }
+  .cm-toast > .cm-toast-txt { display: grid; gap: 2px; padding: 0; white-space: normal; }
+  .cm-toast-txt b { font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cm-toast-sep { display: none; }
+  .cm-toast-erg { font-size: 13.5px; font-weight: 600; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cm-toast-undo { min-height: 44px !important; padding: 0 14px !important; font-size: 14px !important; border-radius: 12px !important; }
+  .cm-toast-bar { height: 3px; }
+  .cm-toast[data-art="termin"] .cm-toast-ic { background: var(--success-bg); color: var(--success-fg); }
+  .cm-toast[data-art="termin"] .cm-toast-erg { color: var(--success-fg); }
+  .cm-toast[data-art="nicht_erreicht"] .cm-toast-ic { background: var(--warning-bg); color: var(--warning-fg); }
+  .cm-toast[data-art="nicht_erreicht"] .cm-toast-erg { color: var(--warning-fg); }
+  .cm-toast[data-art="nicht_erreicht"] .cm-toast-bar { background: var(--warning); }
+  .cm-toast[data-art="kein_termin"] .cm-toast-ic,
+  .cm-toast[data-art="rueckruf"] .cm-toast-ic { background: var(--info-bg); color: var(--info-fg); }
+  .cm-toast[data-art="kein_termin"] .cm-toast-erg,
+  .cm-toast[data-art="rueckruf"] .cm-toast-erg { color: var(--info-fg); }
+  .cm-toast[data-art="kein_termin"] .cm-toast-bar,
+  .cm-toast[data-art="rueckruf"] .cm-toast-bar { background: var(--info); }
+  .cm-toast[data-art="dead"] .cm-toast-ic { background: var(--danger-bg); color: var(--danger-fg); }
+  .cm-toast[data-art="dead"] .cm-toast-erg { color: var(--danger-fg); }
+  .cm-toast[data-art="dead"] .cm-toast-bar { background: var(--danger); }
+  @keyframes cm-meld-in { from { opacity: 0; transform: translateY(10px); } }
+
+  /* ── Erledigt-Badge, Warteschlange und Verlauf in der Farbe des Ergebnisses ── */
+  .cm-done-badge[data-art="nicht_erreicht"] { background: var(--warning-bg); color: var(--warning-fg); }
+  .cm-done-badge[data-art="kein_termin"],
+  .cm-done-badge[data-art="rueckruf"] { background: var(--info-bg); color: var(--info-fg); }
+  .cm-done-badge[data-art="dead"] { background: var(--danger-bg); color: var(--danger-fg); }
+  .cm-qi[data-art="termin"] .cm-qi-tm { color: var(--success-fg); }
+  .cm-qi[data-art="nicht_erreicht"] .cm-qi-tm { color: var(--warning-fg); }
+  .cm-qi[data-art="kein_termin"] .cm-qi-tm { color: var(--info-fg); }
+  .cm-qi[data-art="dead"] .cm-qi-tm { color: var(--danger-fg); }
+
+  .cm-hist {
+    display: grid; gap: 6px;
+    margin-top: 14px; padding: 12px 14px; border-radius: 14px;
+    background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line);
+    font-size: 13.5px; color: var(--ink);
+  }
+  .cm-hist::before { content: "Letzte Anrufe"; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+  .cm-hist > svg { display: none; }
+  .cm-hist > span { display: flex; align-items: center; gap: 0 6px; }
+  .cm-hist > span + span::before { content: none; }
+  .cm-hist .tnum { color: var(--ink-2); }
+  .cm-hist-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; margin-right: 2px; background: var(--ink-3); }
+  .cm-hist > span[data-art="termin"] .cm-hist-dot { background: var(--success); }
+  .cm-hist > span[data-art="nicht_erreicht"] .cm-hist-dot { background: var(--warning); }
+  .cm-hist > span[data-art="kein_termin"] .cm-hist-dot,
+  .cm-hist > span[data-art="rueckruf"] .cm-hist-dot { background: var(--info); }
+  .cm-hist > span[data-art="dead"] .cm-hist-dot { background: var(--danger); }
+}
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  .cm-banner, .cm-toast.glass { animation: none; }
+}
+
 /* Abschlusskarte der Session — „Ergebnis-Moment“ (28.11.) */
 .cm-win { position: relative; display: grid; gap: var(--sp-7); text-align: center; padding-top: var(--sp-3); }
 .cm-win-glanz {
