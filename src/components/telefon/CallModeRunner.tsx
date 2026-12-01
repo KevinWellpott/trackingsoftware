@@ -3,8 +3,9 @@
 import { deletePhoneLead, setPhoneLeadOutcome, updatePhoneLead, type PhoneLeadInput } from "@/app/actions/phone";
 import { convertPhoneLeadToSetting } from "@/app/actions/appointments";
 import { loadPhoneLeadHistory, type PhoneHistoryRow } from "@/app/actions/phoneCallHistory";
+import { loadBelegteTermine } from "@/app/actions/terminKonflikt";
+import { findeTerminKonflikte, type BelegterTermin } from "@/lib/terminKonflikt";
 import { DateTimeField } from "@/components/ui/DateTimeField";
-import { Segmented } from "@/components/ui/Segmented";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
@@ -31,6 +32,7 @@ import {
   Trash2,
   TriangleAlert,
   User,
+  Video,
   Voicemail,
   X,
 } from "lucide-react";
@@ -485,6 +487,10 @@ export function CallModeRunner({
   const [termin, setTermin] = useState<{ at: string; kind: "link" | "telefon"; link: string; phone: string; error: string | null }>(
     { at: "", kind: "telefon", link: "", phone: "", error: null },
   );
+  // Stehende Termine des Buchenden — für die Warnung „zu der Zeit liegt schon
+  // ein Termin". Geladen beim Öffnen des Termin-Fachs; `null` = nicht bekannt,
+  // dann gibt es keine Warnung statt einer falschen Entwarnung.
+  const [belegt, setBelegt] = useState<BelegterTermin[] | null>(null);
   const [isPending, startTransition] = useTransition();
   const { confirm, dialog } = useConfirm();
   // Was in dieser Session schon ein Ergebnis bekam: Lead-ID → Ergebnis-Wort.
@@ -936,6 +942,9 @@ export function CallModeRunner({
     }
     if (t === "termin") {
       setPresetNow(Date.now());
+      loadBelegteTermine()
+        .then(setBelegt)
+        .catch(() => setBelegt(null));
       setTermin({
         at: isoToBerlinInput(current.appointment_at),
         kind: "telefon",
@@ -1124,6 +1133,14 @@ export function CallModeRunner({
   const ziel = basis?.tagesziel ?? 0;
   const gruppeCurrent = current ? (gruppen[current.id] ?? "neu") : null;
   const telHref = current?.phone ? `tel:${current.phone.replace(/[^\d+]/g, "")}` : null;
+  // Belegte Zeit im Termin-Fach: der gewählte Zeitpunkt und je Uhrzeit-Chip
+  // des gewählten Tages. Der eigene, schon stehende Termin desselben Leads
+  // zählt nicht (Neu-Terminieren verschiebt ihn ja).
+  const konflikteBei = (berlinInput: string) =>
+    belegt && current && berlinInput.includes("T")
+      ? findeTerminKonflikte(berlinInput, belegt, { ohnePhoneLeadId: current.id })
+      : [];
+  const terminKonflikte = tray === "termin" ? konflikteBei(termin.at) : [];
 
   return (
     <div className="cm" ref={rootRef}>
@@ -1552,6 +1569,12 @@ export function CallModeRunner({
                       className="cm-chip"
                       aria-pressed={termin.at.endsWith(`T${s}`)}
                       disabled={!termin.at}
+                      data-busy={termin.at && konflikteBei(`${termin.at.split("T")[0]}T${s}`).length > 0 ? "" : undefined}
+                      title={
+                        termin.at && konflikteBei(`${termin.at.split("T")[0]}T${s}`).length > 0
+                          ? "Zu der Zeit liegt schon ein Termin"
+                          : undefined
+                      }
                       onClick={() => setTermin((t) => ({ ...t, at: `${t.at.split("T")[0]}T${s}`, error: null }))}
                     >
                       {s}
@@ -1571,15 +1594,28 @@ export function CallModeRunner({
               </div>
               <div className="cm-tray-row">
                 <span className="cm-tray-lb">Art</span>
-                <Segmented<"telefon" | "link">
-                  options={[
-                    { value: "telefon", label: "Telefon" },
-                    { value: "link", label: "Meet-Link" },
-                  ]}
-                  value={termin.kind}
-                  onChange={(k) => setTermin((t) => ({ ...t, kind: k, error: null }))}
-                  ariaLabel="Termin-Art"
-                />
+                {/* Zwei klare Knöpfe statt des gleitenden Glas-Daumens: Dessen
+                    backdrop-filter verwischte im animierten Fach (Safari) die
+                    Beschriftung — man sah nicht, was gewählt ist (01.12.). */}
+                <div className="cm-art" role="radiogroup" aria-label="Termin-Art">
+                  {(
+                    [
+                      { value: "telefon", label: "Telefon", Icon: Phone },
+                      { value: "link", label: "Meet-Link", Icon: Video },
+                    ] as const
+                  ).map(({ value, label, Icon }) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={termin.kind === value}
+                      className="cm-art-opt"
+                      onClick={() => setTermin((t) => ({ ...t, kind: value, error: null }))}
+                    >
+                      <Icon size={15} aria-hidden /> {label}
+                    </button>
+                  ))}
+                </div>
                 {termin.kind === "telefon" ? (
                   <input
                     className="input cm-field"
@@ -1600,13 +1636,30 @@ export function CallModeRunner({
                   />
                 )}
               </div>
+              {terminKonflikte.length > 0 && (
+                <p className="cm-tray-warn" role="status">
+                  <TriangleAlert size={15} aria-hidden />
+                  <span>
+                    <strong>Zu der Zeit liegt schon ein Termin:</strong>{" "}
+                    {terminKonflikte
+                      .map((k) => `${k.kind === "closing" ? "Closing" : "Erstgespräch"}${k.name ? ` · ${k.name}` : ""} (${k.zeit})`)
+                      .join(", ")}
+                  </span>
+                </p>
+              )}
               {termin.error && <p className="cm-tray-err">{termin.error}</p>}
               <div className="cm-tray-fin">
                 <Button variant="ghost" size="sm" onClick={() => setTray(null)}>
                   Abbrechen
                 </Button>
                 <Button variant="primary" size="sm" className="cm-tray-won" loading={isPending} onClick={saveTermin} icon={<Check size={14} />}>
-                  Termin legen{termin.at.includes("T") ? ` · ${formatTermin(berlinInputToIso(termin.at)) ?? ""}` : ""}
+                  {/* Kurzform „Mi 02.12. · 10:00": Die lange Form lief am
+                      Handy über den Knopf hinaus. */}
+                  Termin legen
+                  {(() => {
+                    const p = termin.at.includes("T") ? formatTerminParts(berlinInputToIso(termin.at)) : null;
+                    return p ? ` · ${p.date} · ${p.time}` : "";
+                  })()}
                 </Button>
               </div>
             </div>
