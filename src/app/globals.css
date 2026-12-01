@@ -5193,33 +5193,40 @@ a.nf-name:hover { color: var(--accent-text); }
   .cm-dock.glass::after { display: none; }
   .cm-dock-call { height: 54px; margin-bottom: 8px; border-radius: 16px; font-size: 16px; }
 
-  /* Zwei Reihen à drei: Termin (doppelt breit) · Nicht erreicht /
-     Kein Termin · Tot · Überspringen. */
-  .cm .cm-outs { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  /* Oben Termin und Nicht erreicht, gleich groß und gleich gebaut (01.12.,
+     zweite Runde: „gleiche Formatierung und Größe, klarer Hintergrund mit
+     Schrift, kein Glow“). Darunter Kein Termin · Tot · Überspringen.
+     Sechs Spalten, damit beide Reihen ohne Rest aufgehen. */
+  .cm .cm-outs { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
   .cm .cm-outs .dialer-outcome {
+    grid-column: span 2;
     height: 56px; min-width: 0; padding: 0 4px;
     flex-direction: column; gap: 3px; justify-content: center;
     border-radius: 14px;
     font-size: 12.5px; font-weight: 650; line-height: 1.1; white-space: nowrap;
   }
   .cm .cm-outs .dialer-outcome > svg { display: block; width: 18px; height: 18px; flex-shrink: 0; }
-  .cm .cm-outs .dialer-outcome[data-art="termin"] { order: 1; grid-column: span 2; flex-direction: row; gap: 8px; font-size: 16px; }
-  .cm .cm-outs .dialer-outcome[data-art="termin"] > svg { width: 20px; height: 20px; }
+  .cm .cm-outs .dialer-outcome:is([data-art="termin"], [data-art="nicht_erreicht"]) {
+    grid-column: span 3;
+    flex-direction: row; gap: 8px;
+    font-size: 16px; font-weight: 650;
+  }
+  .cm .cm-outs .dialer-outcome:is([data-art="termin"], [data-art="nicht_erreicht"]) > svg { width: 20px; height: 20px; }
+  .cm .cm-outs .dialer-outcome[data-art="termin"] { order: 1; }
   .cm .cm-outs .dialer-outcome[data-art="nicht_erreicht"] { order: 2; }
   .cm .cm-outs .dialer-outcome[data-art="kein_termin"] { order: 3; }
   .cm .cm-outs .dialer-outcome[data-art="dead"] { order: 4; }
   .cm .cm-outs .cm-skip { order: 5; }
 
-  /* Farben je Ergebnis — :hover mit, weil er nach dem Tippen kleben bleibt. */
+  /* Farben je Ergebnis — :hover mit, weil er nach dem Tippen kleben bleibt.
+     Termin und Nicht erreicht: volle Fläche, weiße Schrift, kein Schatten. */
   .cm .cm-outs .dialer-outcome[data-art="termin"],
   .cm .cm-outs .dialer-outcome[data-art="termin"]:hover:not(:disabled) {
-    color: #fff;
-    background: var(--grad-won);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 0 0 1px var(--ring-won), 0 6px 16px rgb(46 154 106 / 0.32);
+    color: #fff; background: #2e9a6a; box-shadow: none;
   }
   .cm .cm-outs .dialer-outcome[data-art="nicht_erreicht"],
   .cm .cm-outs .dialer-outcome[data-art="nicht_erreicht"]:hover:not(:disabled) {
-    color: var(--warning-fg); background: var(--warning-bg); box-shadow: inset 0 0 0 1px var(--warning-line);
+    color: #fff; background: #c27c12; box-shadow: none;
   }
   .cm .cm-outs .dialer-outcome[data-art="kein_termin"],
   .cm .cm-outs .dialer-outcome[data-art="kein_termin"]:hover:not(:disabled) {
@@ -5234,10 +5241,9 @@ a.nf-name:hover { color: var(--accent-text); }
     color: var(--ink-2); background: var(--ctl); box-shadow: inset 0 0 0 1px var(--line);
   }
   /* Offenes Fach: kräftiger Rand in der Farbe des Knopfs. */
-  .cm .cm-outs .dialer-outcome[aria-expanded="true"]:not([data-art="termin"]) { box-shadow: inset 0 0 0 2px currentColor; }
-  .cm .cm-outs .dialer-outcome[data-art="termin"][aria-expanded="true"] {
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 0 0 2px var(--card-top), 0 0 0 4px var(--success);
-  }
+  .cm .cm-outs .dialer-outcome[aria-expanded="true"]:not([data-art="termin"], [data-art="nicht_erreicht"]) { box-shadow: inset 0 0 0 2px currentColor; }
+  .cm .cm-outs .dialer-outcome[data-art="termin"][aria-expanded="true"] { box-shadow: 0 0 0 2px var(--card-top), 0 0 0 4px #2e9a6a; }
+  .cm .cm-outs .dialer-outcome[data-art="nicht_erreicht"][aria-expanded="true"] { box-shadow: 0 0 0 2px var(--card-top), 0 0 0 4px #c27c12; }
 
   /* Fächer: große Abschlussknöpfe, „Termin legen“ grün wie „Termin“. */
   .cm-tray-fin { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 8px; }
@@ -5245,8 +5251,8 @@ a.nf-name:hover { color: var(--accent-text); }
   .cm-tray-won.ui-btn[data-variant="primary"],
   .cm-tray-won.ui-btn[data-variant="primary"]:hover:not(:disabled) {
     color: #fff;
-    background: var(--grad-won);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 0 0 1px var(--ring-won);
+    background: #2e9a6a;
+    box-shadow: none;
   }
 
   /* ── Meldungen: Stapel direkt über dem Dock ── */
