@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 export default async function NachfassenPage({
   searchParams,
 }: {
-  searchParams: Promise<{ reiter?: string; quelle?: string; wer?: string }>;
+  searchParams: Promise<{ reiter?: string; quelle?: string; wer?: string; q?: string }>;
 }) {
   const sp = await searchParams;
   const daten = await ladeNachfassen(sp.wer === "alle" ? "alle" : "mein");
@@ -42,7 +42,12 @@ export default async function NachfassenPage({
           </span>
         }
       />
-      <NachfassEingang {...daten} reiter={parseReiter(sp.reiter)} filter={parseFilter(sp.quelle)} />
+      <NachfassEingang
+        {...daten}
+        reiter={parseReiter(sp.reiter)}
+        filter={parseFilter(sp.quelle)}
+        q={typeof sp.q === "string" ? sp.q.slice(0, 80) : ""}
+      />
     </div>
   );
 }

@@ -184,6 +184,19 @@ die es **nicht mehr gibt** (§3).
   `status in ('offen','nachfassen')`): die Arbeitsmengen-Abfrage aus §1 plus
   `coalesce(sc.follow_up_due, current_date)` als Fälligkeit; überfällig =
   Fälligkeit < Berliner Heute.
+- **Suche in „Heute"** (seit 02.12.2026, Taste `/`, Begriff in `?q=`): Sie sucht in zwei Stufen.
+  Stufe 1 filtert die geladenen Zeilen über **alle Reiter und Quellen** und zeigt sie unter
+  ihrer Gruppe, also „Demnächst“ oder „Wartet“, rein clientseitig. Stufe 2
+  (`sucheImNachfassen`, `src/app/actions/nachfassSuche.ts`) sucht in `setting_calls`,
+  `closing_calls`, `phone_leads` und `contacts`. Sie zeigt, was **nicht** in diesem
+  „Heute“ steht, jeweils mit einem Satz, warum nicht: Termin steht, beim Kollegen, tot und
+  ab wann Wiedervorlage, im Closing, in welcher Liste. Die Begründung rechnet mit denselben
+  Bausteinen wie der Loader (`terminZustand`, `istInArbeitsmenge`, `erinnererOf`,
+  `heuteVorbeiOhneErgebnis`). Personenachse wie die globale Suche: ohne Einschränkung die
+  ganze Organisation, sonst die eingestellte Person. Umlaute sind egal („huseyin“ findet
+  „Hüseyin“, „Mueller“ findet „Müller“). Die Datenbank holt Kandidaten über ein lockeres
+  `ilike`-Muster, entschieden wird in JS über `passtZuSuche` (`src/lib/suchText.ts`).
+  Zählt nichts und verändert nichts.
 
 ### 0.2 Korrekturen aus dem Live-Test (Zählweisen, die sich geändert haben)
 

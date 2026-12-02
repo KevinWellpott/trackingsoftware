@@ -2,6 +2,7 @@
 
 import { getAccessContext, ownScopeFilter } from "@/lib/access";
 import { createClient } from "@/lib/supabase/server";
+import { columnGroup, likeValue, phoneSearchTerms, tokenize } from "@/lib/suchText";
 
 // Globale Suche ueber alle Kanaele.
 //
@@ -64,80 +65,13 @@ const PER_SOURCE = 25;
 const MIN_LEN = 2;
 /** Obergrenze fuer den Suchbegriff — haelt die Filter-URL berechenbar kurz. */
 const MAX_LEN = 80;
-/** Mehr als vier UND-verknuepfte Token grenzen nicht mehr sinnvoll ein. */
-const MAX_TOKENS = 4;
 
 const CONTACT_COLUMNS = ["name", "company"];
 const LEAD_COLUMNS = ["company", "decider_name", "phone"];
 const CALL_COLUMNS = ["lead_name", "company"];
 
-/**
- * Suchbegriff zu einem sicheren `ilike`-Wert fuer einen PostgREST-`or()`.
- *
- * Zwei Ebenen muessen entschaerft werden:
- * 1. `%`, `_` und `\` sind LIKE-Wildcards — sonst sucht „50%" nach allem.
- * 2. Komma und Klammer trennen den or()-Ausdruck. Ein Begriff wie
- *    „Mueller, GmbH" wuerde den Filter sonst in zwei zerreissen. Der Wert
- *    wandert deshalb in Anfuehrungszeichen; darin sind Trennzeichen literal.
- *
- * Reihenfolge ist wichtig: erst LIKE, dann Transport. Die vom ersten Schritt
- * eingefuegten Backslashes werden dabei bewusst noch einmal verdoppelt —
- * PostgREST entfernt genau eine Ebene wieder.
- */
-function likeValue(q: string): string {
-  const forLike = q.replace(/[\\%_]/g, (m) => `\\${m}`);
-  const forTransport = forLike.replace(/["\\]/g, (m) => `\\${m}`);
-  return `"%${forTransport}%"`;
-}
-
-/** Ein Token gegen eine Spaltengruppe: `name.ilike.X,company.ilike.X`. */
-function columnGroup(columns: string[], token: string): string {
-  const like = likeValue(token);
-  return columns.map((c) => `${c}.ilike.${like}`).join(",");
-}
-
-/**
- * Suchbegriff in Token zerlegen.
- *
- * Warum: „Mueller GmbH" fand vorher nichts, wenn „Mueller" im Namen und
- * „GmbH" in der Firma steht — der Begriff wurde als eine Zeichenkette gegen
- * jede Spalte einzeln geprueft. Jedes Token wird deshalb eine eigene
- * ODER-Gruppe ueber die Spalten; die Gruppen sind untereinander UND-verknuepft
- * (jeder weitere `.or()`-Aufruf ist ein eigener Query-Parameter, und PostgREST
- * verknuepft Parameter mit UND). Ergebnis: alle Token muessen vorkommen, jedes
- * darf aber in einer anderen Spalte stehen.
- */
-function tokenize(q: string): string[] {
-  return q.split(/\s+/).filter(Boolean).slice(0, MAX_TOKENS);
-}
-
-/** Sieht der Begriff nach einer Telefonnummer aus? Nur Ziffern und uebliche Trenner. */
-const PHONE_SHAPE = /^\+?[\d\s()/.-]+$/;
-
-/**
- * Telefonnummer-Varianten fuer die Suche.
- *
- * Der Import normalisiert Nummern auf reine Ziffern mit optionalem fuehrenden
- * `+` (`normalizePhone` in src/lib/phone-csv.ts). Wer „0170 12 34" tippt, sucht
- * roh also nie eine gespeicherte „+4917012 34". Deshalb dieselbe Regel auf den
- * Suchbegriff anwenden und die gaengigen Praefix-Formen mitprobieren.
- *
- * Das `+` faellt in allen Varianten bewusst weg: gesucht wird per `%…%`, und
- * „4917012" trifft sowohl „+4917012" als auch „004917012". Ein Muster MIT `+`
- * wuerde dagegen jede ohne Laendervorwahl importierte Nummer verfehlen.
- */
-function phoneSearchTerms(q: string): string[] {
-  if (!PHONE_SHAPE.test(q)) return [];
-  const digits = q.replace(/\D/g, "");
-  if (digits.length < 4) return [];
-
-  const terms = new Set<string>([digits]);
-  if (digits.startsWith("0049")) terms.add(`0${digits.slice(4)}`); // 0049170… -> 0170…
-  if (digits.startsWith("00")) terms.add(digits.slice(2)); // 0049170… -> 49170…
-  else if (digits.startsWith("0")) terms.add(`49${digits.slice(1)}`); // 0170… -> 49170…
-  if (digits.startsWith("49")) terms.add(`0${digits.slice(2)}`); // 49170… -> 0170…
-  return [...terms];
-}
+// likeValue, columnGroup, tokenize und phoneSearchTerms stehen in
+// src/lib/suchText.ts — geteilt mit der Suche in „Heute“.
 
 /**
  * Personenachse fuer Setting-/Closing-Treffer.

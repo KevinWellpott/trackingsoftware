@@ -7,8 +7,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
-import { AtSign, CalendarPlus, Check, ChevronDown, ChevronRight, Mail, MoreHorizontal, Phone, PhoneCall, Skull, Undo2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { AtSign, CalendarPlus, Check, ChevronDown, ChevronRight, Mail, MoreHorizontal, Phone, PhoneCall, Search, Skull, Undo2, X } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/Button";
 import { Segmented } from "@/components/ui/Segmented";
 import { DatePicker } from "@/components/ui/DatePicker";
@@ -26,6 +26,8 @@ import {
   type NachfassUndo,
 } from "@/app/actions/nachfassKontakt";
 import { setNeuerTermin } from "@/app/actions/followUpStamp";
+import { sucheImNachfassen, type NachfassSuchErgebnis } from "@/app/actions/nachfassSuche";
+import { passtZuSuche } from "@/lib/suchText";
 import { setPhoneLeadOutcome } from "@/app/actions/phone";
 import { DRAN_TONE } from "@/lib/dranRegel";
 import { berlinDateISO, formatTerminParts } from "@/lib/apptTime";
@@ -33,6 +35,7 @@ import { dayDiff, lastContactLabel } from "@/lib/contactGap";
 import {
   AUFGEBEN_AB_VERSUCHEN,
   GRUPPEN_LABEL,
+  GRUPPEN_REIHENFOLGE,
   REITER_GRUPPEN,
   SAMMEL_PAKET,
   SEITE_GROESSE,
@@ -62,7 +65,12 @@ type Props = {
   darfAlle: boolean;
   reiter: NachfassReiter;
   filter: NachfassFilter;
+  /** Suchbegriff aus der Adresse (`?q=`) — überlebt den Wechsel auf „Ganze Organisation“. */
+  q?: string;
 };
+
+/** Ab so vielen Zeichen sucht die Seite. */
+const SUCHE_AB = 2;
 
 const KANAL_OPTIONEN = [
   { value: "anruf", label: "Anruf" },
@@ -684,6 +692,116 @@ function Zeile({
   );
 }
 
+// ── Suche: Treffer außerhalb von „Heute“ ─────────────────────────────────
+
+/**
+ * Die Leads, die die Suche findet, die aber in DIESEM „Heute“ nicht stehen —
+ * jeder mit dem Satz, warum nicht und wo er ist (src/app/actions/nachfassSuche.ts).
+ * Anlass: Ein Lead war „in keiner Liste“; die Seite schwieg dazu.
+ */
+function AusserhalbListe({
+  ergebnis,
+  laedt,
+  imEingang,
+  darfAlle,
+  wer,
+  onAlle,
+}: {
+  ergebnis: NachfassSuchErgebnis | null;
+  laedt: boolean;
+  imEingang: Set<string>;
+  darfAlle: boolean;
+  wer: NachfassWer;
+  onAlle: () => void;
+}) {
+  const treffer = (ergebnis?.treffer ?? []).filter((t) => !imEingang.has(t.key));
+  if (laedt && !ergebnis) {
+    return (
+      <div className="card nf-suche-hinweis" role="status">
+        Suche auch außerhalb von „Heute“ …
+      </div>
+    );
+  }
+  if (!ergebnis) return null;
+  if (ergebnis.failed && treffer.length === 0) {
+    return (
+      <div className="card nf-suche-hinweis" style={{ color: "var(--danger-fg)" }} role="alert">
+        Die Suche außerhalb von „Heute“ ist fehlgeschlagen — bitte noch einmal versuchen.
+      </div>
+    );
+  }
+  if (treffer.length === 0) return null;
+  const kollegeDa = darfAlle && wer === "mein" && treffer.some((t) => t.beiKollege);
+  return (
+    <section className="card nf-gruppe" style={{ overflow: "hidden" }} aria-label="Nicht in Heute">
+      <div className="nf-grp">
+        Nicht in „Heute“
+        <span>{treffer.length}</span>
+        <span style={{ marginLeft: "auto", display: "inline-flex" }}>
+          <InfoPopover label="Warum steht er nicht in „Heute“?" width={340}>
+            In „Heute“ steht nur, wer einen nächsten Kontakt braucht: kein Termin, nicht erschienen, erschienen ohne
+            Ergebnis, Rückruf oder fällige Wiedervorlage — und zwar bei der Person, die den Termin gelegt hat. Alles
+            andere findet die Suche hier, mit dem Grund und dem Weg dorthin.
+          </InfoPopover>
+        </span>
+      </div>
+      {treffer.map((t) => (
+        <div key={t.key} className="nachfass-zeile nf-suche-zeile">
+          <div className="nf-text">
+            <div className="nf-kopf">
+              {t.href ? (
+                <Link href={t.href} className="nf-name">
+                  {t.name}
+                </Link>
+              ) : (
+                <span className="nf-name">{t.name}</span>
+              )}
+              <span className="nf-badge" data-ton={t.beiKollege ? "blau" : "neutral"}>
+                <span>{t.typ}</span>
+                <strong>{t.stand}</strong>
+              </span>
+            </div>
+            {(t.personName || (t.firma && t.firma.trim().toLowerCase() !== t.name.trim().toLowerCase())) && (
+              <div className="nf-meta" style={{ paddingLeft: 0 }}>
+                {t.firma && t.firma.trim().toLowerCase() !== t.name.trim().toLowerCase() && (
+                  <span className="nf-firma" title={t.firma}>
+                    {t.firma}
+                  </span>
+                )}
+                {t.personName && (
+                  <span className="nf-rolle">
+                    bei <strong>{t.personName}</strong>
+                  </span>
+                )}
+              </div>
+            )}
+            <div className="nf-suche-grund">{t.grund}</div>
+          </div>
+          <div className="nf-ra">
+            {t.href && (
+              <Link href={t.href} className="ui-btn" data-variant="secondary" data-size="sm">
+                Öffnen
+              </Link>
+            )}
+            <LeadDossierLink kind={t.art} id={t.id} iconOnly />
+          </div>
+        </div>
+      ))}
+      {(kollegeDa || ergebnis.truncated || ergebnis.failed) && (
+        <div className="nf-suche-fuss">
+          {kollegeDa && (
+            <Button size="sm" variant="secondary" onClick={onAlle}>
+              In „Ganze Organisation“ zeigen
+            </Button>
+          )}
+          {ergebnis.truncated && <span>Mehr Treffer, als hier stehen — genauer suchen, z. B. mit Vor- und Nachname.</span>}
+          {ergebnis.failed && <span style={{ color: "var(--danger-fg)" }}>Ein Teil der Suche ist fehlgeschlagen.</span>}
+        </div>
+      )}
+    </section>
+  );
+}
+
 // ── Seite ─────────────────────────────────────────────────────────────────
 
 export function NachfassEingang(props: Props) {
@@ -710,6 +828,46 @@ export function NachfassEingang(props: Props) {
   const [pending, start] = useTransition();
   const { confirm, dialog } = useConfirm();
 
+  // ── Suche (02.12.): über ALLE Reiter dieses „Heute“, dazu alles, was nicht
+  // hier steht — mit dem Grund, warum nicht. Der Begriff steht in `?q=`,
+  // damit er den Wechsel auf „Ganze Organisation“ übersteht; geschrieben wird
+  // er per replaceState, nicht per Navigation (die lüde den Eingang neu).
+  const [suche, setSuche] = useState(props.q ?? "");
+  const suchFeld = useRef<HTMLInputElement>(null);
+  const suchBegriff = suche.trim();
+  const suchAktiv = suchBegriff.length >= SUCHE_AB;
+  const [suchErgebnis, setSuchErgebnis] = useState<{ q: string; res: NachfassSuchErgebnis } | null>(null);
+  const [suchLaedt, setSuchLaedt] = useState(false);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (suchAktiv) url.searchParams.set("q", suchBegriff);
+    else url.searchParams.delete("q");
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url.href);
+    if (!suchAktiv) return;
+    let aktuell = true;
+    const t = setTimeout(() => {
+      setSuchLaedt(true);
+      sucheImNachfassen(suchBegriff)
+        .then((res) => {
+          if (aktuell) setSuchErgebnis({ q: suchBegriff, res });
+        })
+        .catch(() => {
+          if (aktuell) setSuchErgebnis({ q: suchBegriff, res: { treffer: [], truncated: false, failed: true } });
+        })
+        .finally(() => {
+          if (aktuell) setSuchLaedt(false);
+        });
+    }, 250);
+    return () => {
+      aktuell = false;
+      clearTimeout(t);
+    };
+    // `eintraege` mit drin: Nach jeder Aktion (router.refresh) ändert sich, was
+    // in „Heute“ steht — ein neuer Termin wandert von oben nach „Nicht in Heute“.
+  }, [suchAktiv, suchBegriff, eintraege]);
+  // Ein Ergebnis gilt nur für den Begriff, für den es geholt wurde.
+  const aktuellesErgebnis = suchErgebnis && suchErgebnis.q === suchBegriff ? suchErgebnis.res : null;
+
   // Tastatur (Prototyp „Heute"): J/K wählen eine Zeile, E trägt einen
   // Kontakt ein, T setzt einen Termin. Bewusst über das DOM statt über
   // React-Zustand: Die Auswahl ist reine Bedienhilfe, sie ändert keine Zahl
@@ -722,6 +880,11 @@ export function NachfassEingang(props: Props) {
       const t = ev.target as HTMLElement | null;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
       if (document.querySelector('[role="dialog"]')) return;
+      if (ev.key === "/") {
+        ev.preventDefault();
+        suchFeld.current?.focus();
+        return;
+      }
       const key = ev.key.toLowerCase();
       if (!["j", "k", "e", "t"].includes(key)) return;
       const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-nf-row]"));
@@ -758,12 +921,32 @@ export function NachfassEingang(props: Props) {
   );
   const gruppen = useMemo(() => gruppiere(gefiltert, today, nowMs), [gefiltert, today, nowMs]);
   const alleGruppen = useMemo(() => gruppiere(eintraege, today, nowMs), [eintraege, today, nowMs]);
+  // Suche: über alle Reiter und Quellen — wer sucht, will ihn finden, egal wo.
+  const suchGruppen = useMemo(
+    () =>
+      suchAktiv
+        ? gruppiere(
+            eintraege.filter((e) => passtZuSuche(suchBegriff, [e.name, e.firma, e.email], [e.telefon])),
+            today,
+            nowMs,
+          )
+        : null,
+    [suchAktiv, suchBegriff, eintraege, today, nowMs],
+  );
+  const eingangKeys = useMemo(() => new Set(eintraege.map((e) => e.key)), [eintraege]);
   const kopf = kopfzahlen(alleGruppen, props.heuteErledigt);
   const aufraeumenAnzahl = alleGruppen.get("aufraeumen")?.length ?? 0;
   const wiedervorlageAnzahl = alleGruppen.get("wiedervorlage")?.length ?? 0;
 
   const setParam = (key: string, value: string | null) => {
     const url = new URL(window.location.href);
+    // Reiter oder Quelle wählen heißt: zurück zur normalen Ansicht. Sonst
+    // änderte der Klick während einer Suche sichtbar nichts. Nur der Wechsel
+    // der Person behält den Begriff („In ‚Ganze Organisation‘ zeigen“).
+    if (key !== "wer") {
+      url.searchParams.delete("q");
+      setSuche("");
+    }
     if (value === null) url.searchParams.delete(key);
     else url.searchParams.set(key, value);
     router.push(`${url.pathname}${url.search}`);
@@ -786,11 +969,18 @@ export function NachfassEingang(props: Props) {
     { value: "wiedervorlage" as const, label: `Wiedervorlage ${wiedervorlageAnzahl}` },
   ];
 
-  const sichtbareGruppen = REITER_GRUPPEN[props.reiter];
+  const sichtbareGruppen: readonly NachfassGruppe[] = suchAktiv ? GRUPPEN_REIHENFOLGE : REITER_GRUPPEN[props.reiter];
+  // Während der Suche: die Treffer aus allen Reitern, unter ihrer Gruppe.
+  const anzeigeGruppen = suchGruppen ?? gruppen;
   // Sammelaktion gibt es dort, wo viele Alt- oder Wiedervorlage-Vorgänge auf
   // einmal zu sichten sind.
-  const sammelGruppe: NachfassGruppe | null =
-    props.reiter === "aufraeumen" ? "aufraeumen" : props.reiter === "wiedervorlage" ? "wiedervorlage" : null;
+  const sammelGruppe: NachfassGruppe | null = suchAktiv
+    ? null
+    : props.reiter === "aufraeumen"
+      ? "aufraeumen"
+      : props.reiter === "wiedervorlage"
+        ? "wiedervorlage"
+        : null;
   const sammelListe = sammelGruppe ? gruppen.get(sammelGruppe) ?? [] : [];
 
   const sammel = async (aktion: "nochmal" | "aufgeben" | "sperren") => {
@@ -911,6 +1101,31 @@ export function NachfassEingang(props: Props) {
           size="sm"
           ariaLabel="Quelle"
         />
+        <label className="nf-suche">
+          <Search size={14} aria-hidden />
+          <input
+            ref={suchFeld}
+            type="search"
+            className="ui-input"
+            value={suche}
+            onChange={(ev) => setSuche(ev.target.value)}
+            onKeyDown={(ev) => {
+              if (ev.key === "Escape") {
+                setSuche("");
+                (ev.target as HTMLInputElement).blur();
+              }
+            }}
+            placeholder="Lead suchen: Name, Firma, Nummer"
+            aria-label="Lead suchen"
+            autoComplete="off"
+            spellCheck={false}
+          />
+          {suche && (
+            <button type="button" className="nf-suche-leeren" onClick={() => setSuche("")} aria-label="Suche leeren">
+              <X size={13} aria-hidden />
+            </button>
+          )}
+        </label>
         <button
           type="button"
           className="nf-details-schalter"
@@ -980,8 +1195,22 @@ export function NachfassEingang(props: Props) {
         </div>
       )}
 
+      {suchAktiv && (
+        <div className="nf-suche-kopf" role="status">
+          {(() => {
+            const n = sichtbareGruppen.reduce((sum, g) => sum + (anzeigeGruppen.get(g)?.length ?? 0), 0);
+            return n === 1 ? "1 Treffer in „Heute“" : `${n} Treffer in „Heute“`;
+          })()}
+          <InfoPopover label="Wo sucht die Suche?" width={320}>
+            Über alle Reiter — Fällig, Demnächst, Wartet, Aufräumen und Wiedervorlage —, unabhängig vom gewählten Reiter
+            und Filter. Darunter steht, was es zu dem Namen sonst gibt und warum es nicht in „Heute“ steht. Umlaute sind
+            egal: „huseyin“ findet „Hüseyin“.
+          </InfoPopover>
+        </div>
+      )}
+
       {sichtbareGruppen.map((g) => {
-        const voll = gruppen.get(g) ?? [];
+        const voll = anzeigeGruppen.get(g) ?? [];
         if (voll.length === 0) return null;
         // Lange Reiter seitenweise (Wiedervorlage im Januar: vierstellig).
         const liste = voll.slice(0, sichtbar);
@@ -1033,7 +1262,7 @@ export function NachfassEingang(props: Props) {
         );
       })}
 
-      {sichtbareGruppen.some((g) => (gruppen.get(g) ?? []).length > 0) && (
+      {!suchAktiv && sichtbareGruppen.some((g) => (anzeigeGruppen.get(g) ?? []).length > 0) && (
         <div className="keys nf-keys hide-on-mobile" aria-hidden>
           <span>
             <kbd>J</kbd>
@@ -1045,6 +1274,9 @@ export function NachfassEingang(props: Props) {
           <span>
             <kbd>T</kbd> Termin
           </span>
+          <span>
+            <kbd>/</kbd> Suchen
+          </span>
           <span style={{ marginLeft: "auto", display: "inline-flex" }}>
             <InfoPopover label="Was heißt der goldene Punkt?" width={280}>
               Gold: jetzt dran — fällig und noch nicht angefasst.
@@ -1053,7 +1285,29 @@ export function NachfassEingang(props: Props) {
         </div>
       )}
 
-      {sichtbareGruppen.every((g) => (gruppen.get(g) ?? []).length === 0) && (
+      {suchAktiv && (
+        <AusserhalbListe
+          ergebnis={aktuellesErgebnis}
+          laedt={suchLaedt}
+          imEingang={eingangKeys}
+          darfAlle={props.darfAlle}
+          wer={props.wer}
+          onAlle={() => setParam("wer", "alle")}
+        />
+      )}
+
+      {suchAktiv &&
+        aktuellesErgebnis &&
+        !suchLaedt &&
+        sichtbareGruppen.every((g) => (anzeigeGruppen.get(g) ?? []).length === 0) &&
+        aktuellesErgebnis.treffer.filter((t) => !eingangKeys.has(t.key)).length === 0 &&
+        !aktuellesErgebnis.failed && (
+          <div className="card" style={{ padding: "var(--sp-11) var(--sp-7)", textAlign: "center", color: "var(--text-secondary)" }}>
+            Kein Lead zu „{suchBegriff}“ gefunden — weder in „Heute“ noch in Listen, Terminen oder der Ablage.
+          </div>
+        )}
+
+      {!suchAktiv && sichtbareGruppen.every((g) => (anzeigeGruppen.get(g) ?? []).length === 0) && (
         <div className="card" style={{ padding: "var(--sp-11) var(--sp-7)", textAlign: "center", color: "var(--text-secondary)" }}>
           {props.reiter === "faellig"
             ? "Nichts fällig. Wer offen ist, steht mit seinem nächsten Kontakt unter „Demnächst“ oder „Wartet“."
