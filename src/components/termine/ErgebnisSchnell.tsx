@@ -17,7 +17,7 @@ import {
   settingNichtErschienen,
 } from "@/app/actions/ergebnisSchnell";
 import { parseBetrag } from "@/lib/betrag";
-import { CLOSING_LOST_REASON_CODES, CLOSING_LOST_REASON_LABELS, type ClosingLostReasonCode } from "@/lib/types";
+import { CLOSING_LOST_REASON_CHOICES, CLOSING_LOST_REASON_LABELS, type ClosingLostReasonCode } from "@/lib/types";
 
 type Props = {
   kind: "setting" | "closing";
@@ -151,7 +151,7 @@ export function ErgebnisSchnell({ kind, id, onDone, onError, size = "sm" }: Prop
             <div className="eyebrow eyebrow-muted">Verlustgrund</div>
             <select className="input" value={grund} onChange={(e) => setGrund(e.target.value as ClosingLostReasonCode)} style={{ fontSize: 16 }}>
               <option value="">Bitte wählen</option>
-              {CLOSING_LOST_REASON_CODES.map((c) => (
+              {CLOSING_LOST_REASON_CHOICES.map((c) => (
                 <option key={c} value={c}>
                   {CLOSING_LOST_REASON_LABELS[c]}
                 </option>

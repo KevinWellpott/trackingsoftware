@@ -68,6 +68,10 @@ export const METRICS: readonly CompareMetric[] = [
   { key: "quali", label: "Qualifiziert", group: "Setting", num: "setting_quali", format: "int", hint: "erschienen + qualifiziert/Closing gelegt" },
   { key: "qualiquote", label: "Quali-Quote", group: "Setting", num: "setting_quali", den: "setting_shows", format: "pct" },
   { key: "setting_dead", label: "Tot (Setting)", group: "Setting", num: "setting_dead", format: "int" },
+  // Migration 0053: am Setting gezählt, also beim Setter. Nenner sind die
+  // Qualifizierten — die einzigen, die überhaupt ins Closing kommen konnten.
+  { key: "falsch_quali", label: "Falsch qualifiziert", group: "Setting", num: "setting_falsch_quali", format: "int", hint: "Closings, die als falsch qualifiziert endeten — beim Setter gezählt" },
+  { key: "falsch_quali_quote", label: "Falsch-qualifiziert-Quote", group: "Setting", num: "setting_falsch_quali", den: "setting_quali", format: "pct", hint: "falsch qualifiziert ÷ qualifiziert" },
   // Nenner sind ALLE Termine, abgesagte eingeschlossen — eine Absage kann jeden
   // geplanten Termin treffen, und nur so gilt „Termine im Funnel + Absagen =
   // Termine hier". Der Nenner der Show-Quote waere hier strukturell falsch: Ein
@@ -87,7 +91,7 @@ export const METRICS: readonly CompareMetric[] = [
   // Gegen die Shows, nicht gegen alle Closings — deckungsgleich mit der
   // Abschlussrate im Closing-Tab. Ein Deal kann nur gewonnen werden, wenn das
   // Gespraech stattgefunden hat.
-  { key: "winrate", label: "Abschlussrate", group: "Closing", num: "won", den: "closing_shows", format: "pct", hint: "gewonnen je erschienenem Closing" },
+  { key: "winrate", label: "Abschlussrate", group: "Closing", num: "won", den: "closing_win_base", format: "pct", hint: "gewonnen je erschienenem Closing, ohne „Falsch qualifiziert“" },
   { key: "closing_absagequote", label: "Absagequote (Closing)", group: "Closing", num: "closing_cancelled", den: "closings", format: "pct", hint: "alle Closingtermine im Nenner, abgesagte eingeschlossen" },
 
   // ── Wert ───────────────────────────────────────────────────
@@ -150,12 +154,14 @@ const MEASURE_SOURCE: Record<MeasureKey, MetricSource> = {
   setting_decided: "setting",
   setting_quali: "setting",
   setting_dead: "setting",
+  setting_falsch_quali: "setting",
   setting_cancelled: "setting",
   closings: "closing",
   closing_shows: "closing",
   closing_cancelled: "closing",
   closing_not_cancelled: "closing",
   closing_decided: "closing",
+  closing_win_base: "closing",
   won: "closing",
   lost: "closing",
   revenue: "closing",

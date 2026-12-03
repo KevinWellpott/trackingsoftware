@@ -1474,6 +1474,16 @@ input:hover::-webkit-calendar-picker-indicator { filter: brightness(0) invert(85
 .outcome-btn[data-tone="follow"]:hover:not(:disabled) { background: var(--grad-neutral-hover); }
 .outcome-btn[data-tone="follow"][data-active="true"] { outline-color: var(--text-primary); }
 
+/* Falsch qualifiziert — warm (Migration 0053). Kein Rot: Es ist kein
+   Verlust des Closers, sondern ein Befund über das Erstgespräch. */
+.outcome-btn[data-tone="misqual"] {
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.40), 0 0 0 1px var(--color-warning-border), 0 1px 2px rgb(0 0 0 / 0.12);
+}
+.outcome-btn[data-tone="misqual"]:hover:not(:disabled) { filter: brightness(1.04); }
+.outcome-btn[data-tone="misqual"][data-active="true"] { outline-color: var(--warning); }
+
 /* ─── 6.6d Gold Standards (Setting-Skript) ─────────────────────
    Die vier Qualifizierungsfragen sind die Checkliste, an der „Closing
    ja/nein" haengt — der einzige Ort im Skript mit Akzent-Rahmen. */

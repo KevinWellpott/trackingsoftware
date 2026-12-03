@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import type { AccessContext } from "@/lib/access";
 import { createClient } from "@/lib/supabase/server";
-import { loadSettingCalls, type AnalyseSettingCall } from "@/lib/analyseData";
+import { loadClosingCalls, loadSettingCalls, type AnalyseSettingCall } from "@/lib/analyseData";
 import {
   WEEKDAY_LABELS, buildBuckets, bucketIndex, bucketOf, channelKeyOf, daysBetween, pct, settingEffDate,
   weekdayIndex, type Granularity, type QuelleKey,
@@ -20,7 +20,7 @@ import { BucketBarChart } from "@/components/analyse/AnalyseCharts";
 import { CumulativeProgressChart } from "@/components/analyse/CumulativeProgressChart";
 import { DonutChart, KpiHero, QuoteColumns, KpiRow } from "@/components/analyse/AnalyseViz";
 import { Badge, type BadgeTone } from "@/components/ui/Badge";
-import type { SettingStatus } from "@/lib/types";
+import { istFalschQualifiziert, type SettingStatus } from "@/lib/types";
 
 // Setting-Flow: Termine → Shows → Qualifikation → Zu Closing geschickt.
 // Ein einziger Fetch deckt aktuelles UND Vorperioden-Fenster ab — der Split
@@ -82,9 +82,15 @@ type Totals = {
   noShows: number;
   quali: number;
   closing: number;
+  /**
+   * Qualifizierte Termine, deren Closing als „Falsch qualifiziert" endete
+   * (Migration 0053). Eine Teilmenge von `quali` — der Fehler liegt im
+   * Erstgespräch, deshalb zählt er hier beim Setter und nicht beim Closer.
+   */
+  falschQuali: number;
 };
 
-const ZERO = (): Totals => ({ termine: 0, shows: 0, noShows: 0, quali: 0, closing: 0 });
+const ZERO = (): Totals => ({ termine: 0, shows: 0, noShows: 0, quali: 0, closing: 0, falschQuali: 0 });
 
 const INT = new Intl.NumberFormat("de-DE");
 
@@ -264,7 +270,17 @@ export async function SettingTab({
 }) {
   const supabase = await createClient();
   const hasPrev = Boolean(prevFrom && prevTo);
-  const allRows = await loadSettingCalls(supabase, access, canCompare);
+  const [allRows, closingRows] = await Promise.all([
+    loadSettingCalls(supabase, access, canCompare),
+    loadClosingCalls(supabase, access, canCompare),
+  ]);
+  // Settings, deren Closing „Falsch qualifiziert" endete (Migration 0053).
+  // Gezählt wird am Setting — Person, Tag und Quelle kommen vom Erstgespräch.
+  const falschQualiSettings = new Set<string>();
+  for (const c of closingRows) {
+    if (c.setting_call_id && istFalschQualifiziert(c)) falschQualiSettings.add(c.setting_call_id);
+  }
+  const istFalschQuali = (r: AnalyseSettingCall): boolean => isQualified(r) && falschQualiSettings.has(r.id);
   const buckets = buildBuckets(from, to, granularity);
 
   const selectedIds = new Set(selectedMembers.map((m) => m.user_id));
@@ -345,6 +361,7 @@ export async function SettingTab({
       if (r.show_status === "no_show") prev.noShows += 1;
       if (isQualified(r)) prev.quali += 1;
       if (isSentToClosing(r)) prev.closing += 1;
+      if (istFalschQuali(r)) prev.falschQuali += 1;
       continue;
     }
 
@@ -360,6 +377,7 @@ export async function SettingTab({
     if (r.show_status === "no_show") t.noShows += 1;
     if (isQualified(r)) t.quali += 1;
     if (isSentToClosing(r)) t.closing += 1;
+    if (istFalschQuali(r)) t.falschQuali += 1;
     statusCounts[r.status] += 1;
 
     const bk = bucketOf(day, from, to, granularity);
@@ -410,6 +428,7 @@ export async function SettingTab({
     sum.noShows += t.noShows;
     sum.quali += t.quali;
     sum.closing += t.closing;
+    sum.falschQuali += t.falschQuali;
   }
 
   // ── KPI-Werte + Deltas ───────────────────────────────────────
@@ -438,6 +457,7 @@ export async function SettingTab({
         showRate: pct(t.shows, t.shows + t.noShows),
         qualiRate: pct(t.quali, t.shows),
         zuClosing: pct(t.closing, t.quali),
+        falschQuali: pct(t.falschQuali, t.quali),
       },
     };
   });
@@ -447,6 +467,7 @@ export async function SettingTab({
     showRate,
     qualiRate,
     zuClosing: zuClosingRate,
+    falschQuali: pct(sum.falschQuali, sum.quali),
   };
 
   const statusTotal = STATUS_META.reduce((acc, s) => acc + statusCounts[s.key], 0);
@@ -561,7 +582,7 @@ export async function SettingTab({
         <AnalyseSection
           title="Vergleich"
           icon={Filter}
-          meta="Termine · Show · Qualifiziert · Zu Closing"
+          meta={`Termine · Show · Qualifiziert · Zu Closing · ${INT.format(sum.falschQuali)} falsch qualifiziert`}
           info={
             <InfoText>
               <p style={INFO_P}>
@@ -580,6 +601,12 @@ export async function SettingTab({
                 <strong style={INFO_STRONG}>Zu Closing</strong> = Closings ÷ qualifizierte Termine. No-Shows und
                 Unqualifizierte stehen gar nicht erst im Nenner: Gemessen wird die Konsequenz des Setters, nicht
                 die Lead-Qualität.
+              </p>
+              <p style={INFO_P}>
+                <strong style={INFO_STRONG}>Falsch qualifiziert</strong> = qualifizierte Termine, deren Closing
+                als &bdquo;Falsch qualifiziert&ldquo; endete, ÷ qualifizierte Termine. Der Closer markiert das,
+                wenn der Lead schon im Erstgespräch hätte aussortiert werden müssen. Der Fall zählt deshalb hier
+                beim Setter, und in der Abschlussrate des Closers fällt er heraus. Niedriger ist besser.
               </p>
               <p style={INFO_P}>
                 <strong style={INFO_STRONG}>Abgesagte Termine zählen in &bdquo;Termine&ldquo; mit.</strong> Dieser
@@ -601,6 +628,7 @@ export async function SettingTab({
               { key: "showRate", label: "Show-Quote", format: "pct", deltaVsAvg: true },
               { key: "qualiRate", label: "Qualifiziert", format: "pct", deltaVsAvg: true },
               { key: "zuClosing", label: "Zu Closing", format: "pct", deltaVsAvg: true },
+              { key: "falschQuali", label: "Falsch qualifiziert", format: "pct" },
             ]}
             rows={tableRows}
             average={average}

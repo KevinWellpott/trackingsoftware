@@ -372,6 +372,30 @@ Hinweis nennt zusätzlich das Soll des ganzen Zeitraums. Die Tabelle hat bewusst
 Fremdschlüssel** auf `workspaces` (sonst müsste sie in die Löschvorschau, §8); ein
 AFTER-DELETE-Trigger auf `workspaces` räumt sie auf. Fehlt 0051, zeigt die Seite nur das Ist.
 
+### 0.8 Closing-Ergebnis „Falsch qualifiziert" (Migration 0053, eingespielt am 3. Dezember 2026)
+
+Vierter Ergebnis-Knopf auf der Closing-Detailseite neben Gewonnen · Verloren · Nachfassen
+(bewusst **nur** dort, nicht in den Schnellknöpfen der Terminliste). Gespeichert als
+`status='verloren'` mit dem neuen `lost_reason_code='falsch_qualifiziert'`, Freitext optional
+in `lost_reason` („Was hat gefehlt?"). Gemeint ist: Der Lead hätte schon im Erstgespräch
+aussortiert werden müssen. Nicht dasselbe wie `falsche_zielgruppe` (Lead gehört gar nicht in
+den Funnel, nie Recycling) — beide Codes stehen nebeneinander. In der Grundauswahl von
+„Verloren" taucht der neue Code nicht auf (`CLOSING_LOST_REASON_CHOICES`).
+
+**Für Auswertungen — die eine Definition steht in `istFalschQualifiziert()` (`src/lib/types.ts`):**
+
+| Wo | Was gilt |
+|---|---|
+| Abschlussrate des Closers (Closing-Tab: Kachel, Tabelle, Vorperiode, Verlauf · Funnel-Tab: Verlauf · Vergleichsseite `winrate`) | Nenner = Shows **ohne** „Falsch qualifiziert" (`winRateOf`, `closing_win_base`). „Abschluss entschieden" ebenso ohne. Die Trichterstufe „Shows Closing" zählt sie weiter mit — dort geht es um Mengen |
+| Setter (Setting-Tab, Vergleich-Spalte · Vergleichsseite `falsch_quali`/`falsch_quali_quote`) | qualifizierte Settings, deren Closing (über `setting_call_id`) so endete, ÷ qualifizierte Settings. Person, Tag und Quelle kommen vom **Setting** |
+| Top-Einwände (Closing-Tab) | erscheint als eigener Grund „Falsch qualifiziert" |
+| Recycling | `schedule_recycle()` (eingefroren) kennt den Code nicht und nimmt `days_default_closing_lost` — der Lead bekommt also eine Wiedervorlage, wie ein im Erstgespräch disqualifizierter Lead |
+
+SQL-Nachbau der Abschlussrate: `count(*) filter (where status='gewonnen') ÷ count(*) filter
+(where show_status='show' and not (status='verloren' and lost_reason_code='falsch_qualifiziert'))`.
+Migration 0053 ist am 3. Dezember 2026 eingespielt und damit eingefroren; fehlt sie auf einer
+Datenbank, meldet der Knopf „Migration 0053 fehlt" statt zu schreiben. Die nächste Schema-Änderung braucht **0054**.
+
 ## 1. Was die App trackt (Lifecycle)
 
 Vertriebs-Funnel eines Teams, zwei Akquise-Kanäle, die in einen gemeinsamen Termin-Funnel münden:
@@ -1063,7 +1087,7 @@ Spalten für unbenutztes Beiwerk hält und wegräumt.
 > Lebenszyklus-Leiste lautlos verschwunden (§3).
 
 **`closing_calls.status`**: `offen` „Offen" · `gewonnen` „Gewonnen" · `verloren` „Verloren" (erzwingt `lost_reason_code`, **nicht** mehr den Freitext) · `nachfassen` „Nachfassen" (erzwingt `follow_up_due`)
-**`closing_calls.lost_reason_code`** (CHECK aus Migration 0029, in 0032 auf **zehn** Werte erweitert): `preis` „Preis" · `timing` „Timing" · `kein_bedarf` „Kein Bedarf" · `entscheider` „Entscheider" · `wettbewerb` „Wettbewerb" · `vertrauen` „Vertrauen" · `ghosting` „Ghosting" · `falsche_zielgruppe` „Falsche Zielgruppe" · **`kein_fit` „Kein Fit"** (neu in 0032) · `sonstiges` „Sonstiges" (Labels: `CLOSING_LOST_REASON_LABELS`, `src/lib/types.ts`).
+**`closing_calls.lost_reason_code`** (CHECK aus Migration 0029, in 0032 auf **zehn** Werte erweitert): `preis` „Preis" · `timing` „Timing" · `kein_bedarf` „Kein Bedarf" · `entscheider` „Entscheider" · `wettbewerb` „Wettbewerb" · `vertrauen` „Vertrauen" · `ghosting` „Ghosting" · `falsche_zielgruppe` „Falsche Zielgruppe" · **`kein_fit` „Kein Fit"** (neu in 0032) · `falsch_qualifiziert` „Falsch qualifiziert" (neu in **0053**, eigener Knopf, zählt beim Setter und nicht in der Abschlussrate — §0.8) · `sonstiges` „Sonstiges" (Labels: `CLOSING_LOST_REASON_LABELS`, `src/lib/types.ts`).
 Warum zusätzlich zum Freitext: „zu teuer", „Preis", „Budget nicht da" sind drei Zeilen mit je Häufigkeit 1 — zählbar wird der Grund erst über den Code. **Code = Statistik, Freitext = Gedächtnis**; `lost_reason` bleibt daneben bestehen und ist seit 0029 optional. `falsche_zielgruppe` ist der einzige Code, der nicht das Closing bewertet, sondern die Stufe davor: Er macht messbar, wer falsch qualifiziert — ohne ihn verschwände der Fall unter `kein_bedarf`. `kein_fit` ist das Closing-Pendant zu „Zusammenarbeit macht keinen Sinn": nicht der Lead war falsch, das Gespräch hat gezeigt, dass es nicht passt — der zweite Code neben `falsche_zielgruppe`, der nie ein Recycling-Datum bekommt. Die Erweiterung ist rein additiv, Bestandszeilen bleiben gültig. **Fallstrick 1 (alt):** Migration 0029 hat **alle** Bestandszeilen mit `status='verloren'` auf `sonstiges` gesetzt (bewusst kein Rate-Mapping aus dem Freitext) — sie sind von Hand nachzupflegen. Bis dahin ist die Verteilung eine Aussage über das Deploy-Datum, nicht über die Einwände. Zeilen ohne Code führt der Closing-Tab getrennt als „Ohne Angabe", statt sie nach `sonstiges` zu buchen.
 **Fallstrick 2 (neu, seit dem Rückbau — wichtiger als der erste):** Der Knopf **„Tot"** der Arbeitsliste schreibt bei einem Closing `status='verloren'` **mit `lost_reason_code='sonstiges'`** (`markTerminDead`, `src/app/actions/followUpStamp.ts`). Der Grundkatalog ist Teil des Überbaus, der gefallen ist; die Liste fragt keinen Grund mehr ab. Das ist bewusst keine Notlüge, sondern die zutreffende Angabe — „kein bestimmter Grund erfasst", dieselbe Bedeutung wie im 0029-Bestand. Der praktische Gewinn ist das Recycling: `schedule_recycle()` wählt für `sonstiges` den konservativen Mittelwert (120 Tage), während ein direktes `update ... set status='verloren'` den Lead ohne jede Wiedervorlage verschwinden ließe. **Konsequenz für die Auswertung: Der Anteil `sonstiges` wächst ab jetzt strukturell**, und zwar genau um die Leads, die über die Liste beendet werden. Eine Verlustgrund-Verteilung misst damit zunehmend, auf welchem WEG ein Deal beendet wurde (Detailseite mit Grundauswahl vs. Listen-Knopf), nicht mehr nur, woran er scheiterte. Wer Einwände auswerten will, sollte den Zeitraum vor dem Rückbau nehmen oder die Zeilen über die Detailseite nachpflegen.
 
@@ -1196,7 +1220,7 @@ Sie stehen in keiner RPC — die Tabs rechnen sie aus `setting_calls`/`closing_c
 | **Quali-Quote** | `show_status='show'` **und** `status in ('qualifiziert','closing_gelegt')` | Shows | Misst die Lead-Qualität: Wie viele der Erschienenen überstehen die Qualifizierung? |
 | **Zu Closing geschickt** | Show **und** `status='closing_gelegt'` | Qualifizierte (`qualifiziert` + `closing_gelegt`, jeweils mit Show) | Misst die Konsequenz des Setters, nicht die Lead-Qualität: Von den Terminen, die überhaupt eine Chance hatten, wie viele landen wirklich in einem Closing? No-Shows und Unqualifizierte stehen damit gar nicht erst im Nenner. **Liegt derzeit fast immer bei 100 %** — Grund siehe §4 (`qualifiziert` wird nicht mehr vergeben). |
 | **Show-Quote (Closing)** | `closing_calls.show_status='show'` | alle Closing-Termine **ohne die abgesagten** (`cancelled_at is null`) | Termine ohne Angabe bleiben bewusst im Nenner — sonst maß die Quote, wer das Häkchen gesetzt hat. Genau **eine** Menge kommt heraus: die abgesagten. Eine Absage lässt `status` und `show_status` unangetastet (§3) und zählte im vollen Nenner wie ein No-Show; die Quote sank damit mit jeder erfassten Absage, ohne dass sich am Vertrieb etwas geändert hätte — ein abgesagter Termin ist kein „ohne Angabe", er hat nachweislich nicht stattgefunden. Zweiter Fallstrick: `show_status` wird beim Eintragen eines Ergebnisses abgeleitet (§4), die Quote steht deshalb nahe 100 % und wird erst mit neu erfassten No-Shows aussagekräftig. Gerechnet wird ausschließlich in `closingShowRate()` (`src/lib/analyse.ts`); die Vergleichsseite nutzt dafür die Messgröße `closing_not_cancelled` als Nenner. |
-| **Abschlussrate (Win-Rate)** | `status='gewonnen'` | **Shows** des Closings | Der frühere Nenner „gewonnen + verloren" wirft jeden noch offenen Deal heraus und schönt systematisch: Ein Zeitraum ohne einen einzigen Verlust stand auf 100 %, obwohl zehn Termine unentschieden lagen. |
+| **Abschlussrate (Win-Rate)** | `status='gewonnen'` | **Shows** des Closings, seit 0053 **ohne** „Falsch qualifiziert" (§0.8) | Der frühere Nenner „gewonnen + verloren" wirft jeden noch offenen Deal heraus und schönt systematisch: Ein Zeitraum ohne einen einzigen Verlust stand auf 100 %, obwohl zehn Termine unentschieden lagen. |
 
 **Diese Nenner gelten überall gleich** — Übersicht, Fach-Tabs, die Quellen-Matrix des Funnels und die Vergleichsseite (§5.2) rechnen dieselbe Kennzahl gleich. Eine Zahl, die davon abhängt, wo man sie liest, zerstört das Vertrauen in alle anderen; deshalb liegt die Setting-Show-Quote überall auf den entschiedenen Terminen, die Closing-Show-Quote überall auf den nicht abgesagten und die Abschlussrate überall auf den Closing-Shows. **Die beiden Show-Quoten haben also verschiedene Nenner, und das ist Absicht:** Am Erstgespräch ist `show_status` eine eigenständige Erfassung, am Closing wird er aus dem Ergebnis abgeleitet (§4) — ein Nenner aus erfassten Feldern misst dort die Erfassungsdisziplin statt des Ergebnisses.
 

@@ -45,6 +45,12 @@ export type MeasureKey =
   | "setting_quali"
   | "setting_dead"
   /**
+   * Settings, deren Closing als „Falsch qualifiziert" endete (Migration 0053).
+   * Steht an der SETTING-Zeile — Person und Tag kommen vom Erstgespräch, denn
+   * der Fehler liegt dort und nicht im Closing.
+   */
+  | "setting_falsch_quali"
+  /**
    * Abgesagte Termine (`cancelled_at`, Migration 0032). Zähler der
    * Absagequote; ihr Nenner ist `settings`, also ALLE Termine des Fensters —
    * eine Absage kann jeden geplanten Termin treffen. `setting_decided` taugt
@@ -77,6 +83,11 @@ export type MeasureKey =
    * `closingShowRate()` im Closing-Tab.
    */
   | "closing_decided"
+  /**
+   * Nenner der Abschlussrate seit Migration 0053: erschienene Closings OHNE
+   * „Falsch qualifiziert" — deckungsgleich mit `winRateOf()` im Closing-Tab.
+   */
+  | "closing_win_base"
   | "won"
   | "lost"
   | "revenue";

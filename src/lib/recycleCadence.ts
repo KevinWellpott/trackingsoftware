@@ -38,6 +38,7 @@ export const RECYCLE_REASON_LABELS: Record<string, string> = {
   ghosting: "Ghosting",
   falsche_zielgruppe: "Falsche Zielgruppe",
   kein_fit: "Kein Fit",
+  falsch_qualifiziert: "Falsch qualifiziert",
   sonstiges: "Sonstiges",
   dead: "Tot",
   fu_exhausted: "Ohne Antwort",

@@ -18,7 +18,7 @@ import { Footnote, MetricTable, StatRow, type MetricColumn, type MetricRow } fro
 import { BucketBarChart } from "@/components/analyse/AnalyseCharts";
 import { CumulativeProgressChart } from "@/components/analyse/CumulativeProgressChart";
 import { DistBars, DonutChart, KpiHero, QuoteColumns, KpiRow } from "@/components/analyse/AnalyseViz";
-import { CLOSING_LOST_REASON_CODES, CLOSING_LOST_REASON_LABELS } from "@/lib/types";
+import { CLOSING_LOST_REASON_CODES, CLOSING_LOST_REASON_LABELS, istFalschQualifiziert } from "@/lib/types";
 
 // Closing-Flow: Closing-Termine → Shows → Abschluss → Umsatz.
 // Ein einziger Fetch deckt aktuelles UND Vorperioden-Fenster ab — der Split
@@ -87,12 +87,37 @@ type Totals = {
   ohneErgebnis: number;
   won: number;
   lost: number;
+  /**
+   * „Falsch qualifiziert" (Migration 0053) — eine Teilmenge von `lost`. Der
+   * Fall geht auf das Erstgespräch zurück, nicht auf das Closing: Er zählt
+   * beim Setter (Setting-Tab) und fällt aus dem Nenner der Abschlussrate.
+   * `falschQualiShows` ist der Teil davon, der in `shows` steckt.
+   */
+  falschQuali: number;
+  falschQualiShows: number;
   revenue: number;
 };
 
 const ZERO = (): Totals => ({
-  closings: 0, abgesagt: 0, shows: 0, noShows: 0, ohneErgebnis: 0, won: 0, lost: 0, revenue: 0,
+  closings: 0, abgesagt: 0, shows: 0, noShows: 0, ohneErgebnis: 0, won: 0, lost: 0,
+  falschQuali: 0, falschQualiShows: 0, revenue: 0,
 });
+
+/**
+ * Abschlussrate = gewonnen ÷ (Shows ohne „Falsch qualifiziert"). Ein Lead, der
+ * schon im Erstgespräch hätte aussortiert werden müssen, war für den Closer
+ * nicht gewinnbar — im Nenner drückte er dessen Quote für einen Fehler, den er
+ * nicht gemacht hat. Dieselbe Regel steht im Funnel-Tab und auf der
+ * Vergleichsseite (`closing_win_base`).
+ */
+function winRateOf(t: Pick<Totals, "won" | "shows" | "falschQualiShows">): number | null {
+  return pct(t.won, t.shows - t.falschQualiShows);
+}
+
+/** Gegen die entschiedenen Deals — ebenfalls ohne „Falsch qualifiziert". */
+function winDecidedOf(t: Pick<Totals, "won" | "lost" | "falschQuali">): number | null {
+  return pct(t.won, t.won + t.lost - t.falschQuali);
+}
 
 const INT = new Intl.NumberFormat("de-DE");
 
@@ -257,6 +282,7 @@ export async function ClosingTab({
   // Zuwächse je Bucket für den Fortschritts-Chart (die Komponente kumuliert selbst).
   const closingsByBucket: Record<string, number> = {};
   const showsByBucket: Record<string, number> = {};
+  const winBaseByBucket: Record<string, number> = {};
   const wonByBucket: Record<string, number> = {};
   const revenueByBucket: Record<string, number> = {};
 
@@ -290,6 +316,10 @@ export async function ClosingTab({
         prev.revenue += NUM(r.deal_volume);
       }
       if (r.status === "verloren") prev.lost += 1;
+      if (istFalschQualifiziert(r)) {
+        prev.falschQuali += 1;
+        if (r.show_status === "show") prev.falschQualiShows += 1;
+      }
       continue;
     }
 
@@ -311,6 +341,14 @@ export async function ClosingTab({
     const bk = bucketOf(day, from, to, granularity);
     closingsByBucket[bk] = (closingsByBucket[bk] ?? 0) + 1;
     if (r.show_status === "show") showsByBucket[bk] = (showsByBucket[bk] ?? 0) + 1;
+    // Nenner der Abschlussrate im Verlauf: Shows ohne „Falsch qualifiziert".
+    if (r.show_status === "show" && !istFalschQualifiziert(r)) {
+      winBaseByBucket[bk] = (winBaseByBucket[bk] ?? 0) + 1;
+    }
+    if (istFalschQualifiziert(r)) {
+      t.falschQuali += 1;
+      if (r.show_status === "show") t.falschQualiShows += 1;
+    }
 
     // Das zugehörige Setting — nur noch für die Abschluss-Geschwindigkeit.
     // (Die Herkunft hing ebenfalls hier; sie wird im Funnel-Tab ausgewertet.)
@@ -386,6 +424,8 @@ export async function ClosingTab({
     sum.ohneErgebnis += t.ohneErgebnis;
     sum.won += t.won;
     sum.lost += t.lost;
+    sum.falschQuali += t.falschQuali;
+    sum.falschQualiShows += t.falschQualiShows;
     sum.revenue += t.revenue;
   }
 
@@ -397,10 +437,12 @@ export async function ClosingTab({
   // „gewonnen + verloren" gerechnet; das wirft jeden noch offenen Deal aus dem
   // Nenner und schönt die Quote systematisch — ein Zeitraum ohne einen einzigen
   // Verlust stand auf 100 %, obwohl zehn Termine unentschieden lagen.
-  const winRate = pct(sum.won, sum.shows);
+  //
+  // Seit Migration 0053 ohne „Falsch qualifiziert" (`winRateOf`).
+  const winRate = winRateOf(sum);
   // Zusätzlich gegen die ENTSCHIEDENEN Deals (N9): Bei vielen Closings ohne
   // Ergebnis misst die Rate gegen die Shows vor allem die Erfassung.
-  const winDecided = pct(sum.won, sum.won + sum.lost);
+  const winDecided = winDecidedOf(sum);
   const revPerMeeting = revenuePerMeeting(sum.revenue, sum.closings);
   const avgDeal = sum.won === 0 ? null : Math.round(sum.revenue / sum.won);
 
@@ -408,7 +450,7 @@ export async function ClosingTab({
   // solange sie aus dem Ergebnis abgeleitet wird (siehe Kachel). `prev.shows`
   // wird weiter mitgezählt — es trägt den Nenner der Vorperioden-Abschlussrate
   // und wäre auch die Basis, wenn der Chip zurückkommt.
-  const prevWinRate = pct(prev.won, prev.shows);
+  const prevWinRate = winRateOf(prev);
   const prevRevPerMeeting = revenuePerMeeting(prev.revenue, prev.closings);
 
   const closingsSpark = buckets.map((b) => closingsByBucket[b.key] ?? 0);
@@ -423,8 +465,9 @@ export async function ClosingTab({
       values: {
         closings: t.closings,
         showRate: closingShowRate(t.shows, t.noShows),
-        winRate: pct(t.won, t.shows),
-        winDecided: pct(t.won, t.won + t.lost),
+        winRate: winRateOf(t),
+        winDecided: winDecidedOf(t),
+        falschQuali: t.falschQuali,
         ohneErgebnis: t.ohneErgebnis,
         revPerMeeting: revenuePerMeeting(t.revenue, t.closings),
         revenue: t.revenue,
@@ -437,6 +480,7 @@ export async function ClosingTab({
     showRate,
     winRate,
     winDecided,
+    falschQuali: sum.falschQuali,
     ohneErgebnis: sum.ohneErgebnis,
     revPerMeeting,
     revenue: sum.revenue,
@@ -541,7 +585,9 @@ export async function ClosingTab({
           value={winRate}
           format="pct"
           delta={ppDelta(winRate, prevWinRate)}
-          deltaLabel={`vs. Vorperiode (pp) · entschieden ${fmtPct(winDecided)} · ${INT.format(sum.ohneErgebnis)} ohne Ergebnis`}
+          deltaLabel={`vs. Vorperiode (pp) · entschieden ${fmtPct(winDecided)} · ${INT.format(sum.ohneErgebnis)} ohne Ergebnis${
+            sum.falschQuali > 0 ? ` · ohne ${INT.format(sum.falschQuali)} falsch qualifiziert` : ""
+          }`}
           icon={<Trophy size={15} />}
           index={2}
         />
@@ -612,6 +658,12 @@ export async function ClosingTab({
                 Ergebnisse, nicht Abschlüsse.
               </p>
               <p style={INFO_P}>
+                <strong style={INFO_STRONG}>Falsch qualifiziert</strong> zählt nicht in die Abschlussrate. Der
+                Lead hätte schon im Erstgespräch aussortiert werden müssen, also war er für den Closer nicht zu
+                gewinnen. Die Spalte nennt, wie viele Closings deshalb aus dem Nenner fallen. Angerechnet wird der
+                Fall dem Setter im Setting-Tab.
+              </p>
+              <p style={INFO_P}>
                 <strong style={INFO_STRONG}>Umsatz/Meeting</strong> = Umsatz ÷ Closing-Termine, also je
                 gebuchtem Gespräch. Der Umsatz je <em>gewonnenem</em> Deal steht als Kachel
                 &bdquo;Ø-Deal&ldquo; direkt daneben — zwei verschiedene Nenner, deshalb zwei Kacheln.
@@ -625,6 +677,7 @@ export async function ClosingTab({
               { key: "showRate", label: "Show-Quote", format: "pct", deltaVsAvg: true },
               { key: "winRate", label: "Abschlussrate", format: "pct", deltaVsAvg: true },
               { key: "winDecided", label: "Abschluss entschieden", format: "pct" },
+              { key: "falschQuali", label: "Falsch qualifiziert", format: "int" },
               { key: "ohneErgebnis", label: "Ohne Ergebnis", format: "int" },
               { key: "revPerMeeting", label: "Umsatz/Meeting", format: "eur" },
               { key: "revenue", label: "Umsatz", format: "eur" },
@@ -672,7 +725,7 @@ export async function ClosingTab({
                 label: "Abschlussrate",
                 kind: "rate",
                 values: wonByBucket,
-                denominator: showsByBucket,
+                denominator: winBaseByBucket,
               },
             ]}
             rangeLabel={rangeLabelOf(from, to)}

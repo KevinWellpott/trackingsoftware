@@ -22,7 +22,7 @@ import { berlinDateISO, berlinInputToIso, isoToBerlinInput } from "@/lib/apptTim
 import { absageWirktNoch, moveLockReason } from "@/lib/terminMeta";
 import { CLOSING_BLOCKS, LEGACY_CLOSING_BLOCKS, fruehereNotizen } from "@/lib/scripts";
 import {
-  CLOSING_LOST_REASON_CODES,
+  CLOSING_LOST_REASON_CHOICES,
   CLOSING_LOST_REASON_LABELS,
   type ClosingCall,
   type ClosingLostReasonCode,
@@ -274,6 +274,9 @@ export function ClosingCallEditor({
   // Terminal-Modals
   const [wonOpen, setWonOpen] = useState(false);
   const [lostOpen, setLostOpen] = useState(false);
+  // „Falsch qualifiziert" (Migration 0053): eigener Dialog, weil der Fall in
+  // der Analyse anders zählt als jeder Verlust — beim Setter, nicht beim Closer.
+  const [falschQualiOpen, setFalschQualiOpen] = useState(false);
   const [followOpen, setFollowOpen] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
@@ -291,6 +294,10 @@ export function ClosingCallEditor({
   // nachtraeglich korrigiert werden kann — genau das braucht der Bestand, der
   // durch Migration 0029 pauschal auf "Sonstiges" steht.
   const [lostReasonCode, setLostReasonCode] = useState<ClosingLostReasonCode | null>(call.lost_reason_code);
+  // Der GESPEICHERTE Code — entscheidet, ob „Verloren" oder „Falsch
+  // qualifiziert" aktiv leuchtet. `lostReasonCode` darüber ist die Auswahl im
+  // offenen Dialog und wechselt schon beim Antippen eines Grundes.
+  const [savedLostCode, setSavedLostCode] = useState<ClosingLostReasonCode | null>(call.lost_reason_code);
   const [lostReason, setLostReason] = useState(call.lost_reason ?? "");
   // Datum+Uhrzeit statt nur Datum: Ein Rückkontakt wird im Gespräch auf eine
   // Uhrzeit verabredet („Donnerstag nach dem Meeting"), und `follow_up_due_at`
@@ -342,6 +349,7 @@ export function ClosingCallEditor({
       setModalError(null);
       setError(null);
       setStatus(outcome);
+      setSavedLostCode(outcome === "verloren" ? (extra.lostReasonCode ?? null) : null);
       close();
       flashSaved();
       // Titan-intern (Migration 0047): Der Kunde ist angelegt — direkt nach dem
@@ -381,10 +389,24 @@ export function ClosingCallEditor({
   // auch das bereits gesetzte, damit man Deal-Volumen oder Grund nachtragen kann.
   // Farben stecken in den .outcome-btn-Regeln (globals.css §6.6b);
   // hier steht nur, welcher Ton zu welchem Ergebnis gehoert.
+  //
+  // „Falsch qualifiziert" ist technisch ein Verlust (`status='verloren'`,
+  // Code `falsch_qualifiziert`), steht aber als eigener Knopf daneben: Er sagt
+  // etwas über das Erstgespräch, nicht über das Closing, und zählt in der
+  // Analyse beim Setter statt in der Abschlussrate des Closers.
+  const falschQuali = status === "verloren" && savedLostCode === "falsch_qualifiziert";
   const outcomes = [
-    { key: "gewonnen" as const, label: "Gewonnen", tone: "won", open: () => setWonOpen(true) },
-    { key: "verloren" as const, label: "Verloren", tone: "lost", open: () => setLostOpen(true) },
-    { key: "nachfassen" as const, label: "Nachfassen", tone: "follow", open: () => setFollowOpen(true) },
+    { key: "gewonnen", label: "Gewonnen", short: "Gewonnen", tone: "won", active: status === "gewonnen", open: () => setWonOpen(true) },
+    { key: "verloren", label: "Verloren", short: "Verloren", tone: "lost", active: status === "verloren" && !falschQuali, open: () => setLostOpen(true) },
+    { key: "nachfassen", label: "Nachfassen", short: "Nachfassen", tone: "follow", active: status === "nachfassen", open: () => setFollowOpen(true) },
+    {
+      key: "falsch_qualifiziert",
+      label: "Falsch qualifiziert",
+      short: "Falsch quali.",
+      tone: "misqual",
+      active: falschQuali,
+      open: () => setFalschQualiOpen(true),
+    },
   ];
 
   // Anwesenheit ist ein Schalter, kein Dialog — man traegt sie beim Call-Start
@@ -417,6 +439,7 @@ export function ClosingCallEditor({
     setSignatureReceived(false);
     setLostReasonCode(null);
     setLostReason("");
+    setSavedLostCode(null);
     setFollowUpDueAt("");
     save(
       {
@@ -717,7 +740,7 @@ export function ClosingCallEditor({
             style={{ display: "flex", gap: "var(--sp-4)", flexWrap: "wrap", marginLeft: "auto" }}
           >
             {outcomes.map((o) => {
-              const active = status === o.key;
+              const active = o.active;
               return (
                 <button
                   key={o.key}
@@ -771,7 +794,7 @@ export function ClosingCallEditor({
           </div>
           <div className="editor-outcome-actions">
             {outcomes.map((o) => {
-              const active = status === o.key;
+              const active = o.active;
               return (
                 <button
                   key={o.key}
@@ -785,7 +808,7 @@ export function ClosingCallEditor({
                     o.open();
                   }}
                 >
-                  {o.label}
+                  {o.short}
                 </button>
               );
             })}
@@ -1064,7 +1087,7 @@ export function ClosingCallEditor({
             <span style={fieldLabel}>Verlustgrund *</span>
             <Segmented
               value={lostReasonCode}
-              options={CLOSING_LOST_REASON_CODES.map((code) => ({
+              options={CLOSING_LOST_REASON_CHOICES.map((code) => ({
                 value: code,
                 label: CLOSING_LOST_REASON_LABELS[code],
                 color: "var(--color-error-text)",
@@ -1125,6 +1148,71 @@ export function ClosingCallEditor({
               Als verloren markieren
             </button>
             <button type="button" onClick={() => setLostOpen(false)} style={modalButton("ghost")}>
+              Abbrechen
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* ── Modal: Falsch qualifiziert (Migration 0053) ── */}
+      <Modal
+        open={falschQualiOpen}
+        onClose={() => setFalschQualiOpen(false)}
+        title="Falsch qualifiziert"
+        subtitle="Zählt beim Setter, nicht in deiner Abschlussrate."
+      >
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.875rem" }}>
+          <div>
+            <span style={fieldLabel}>Was hat gefehlt? (optional)</span>
+            <textarea
+              value={lostReason}
+              onChange={(e) => setLostReason(e.target.value)}
+              placeholder="z. B. „kein Budget“, „nicht der Entscheider“"
+              rows={3}
+              style={{ ...fieldInput, resize: "vertical", lineHeight: 1.5 }}
+            />
+          </div>
+
+          {modalError && (
+            <div
+              style={{
+                background: "var(--color-error-bg)",
+                border: "1px solid var(--color-error-border)",
+                color: "var(--color-error-text)",
+                borderRadius: "var(--radius-sm)",
+                padding: "0.5rem 0.75rem",
+                fontSize: "0.75rem",
+                fontWeight: 600,
+              }}
+            >
+              {modalError}
+            </div>
+          )}
+
+          <div className="ui-modal-actions" style={{ display: "flex", gap: "0.5rem", marginTop: "0.25rem" }}>
+            <button
+              type="button"
+              disabled={isPending}
+              onClick={() =>
+                submitOutcome(
+                  "verloren",
+                  { lostReasonCode: "falsch_qualifiziert", lostReason: lostReason.trim() || null },
+                  () => {
+                    setLostReasonCode("falsch_qualifiziert");
+                    setFalschQualiOpen(false);
+                  },
+                )
+              }
+              style={{
+                ...modalButton("primary", { bg: "var(--color-warning-bg)", fg: "var(--color-warning-text)" }),
+                border: "1px solid var(--color-warning-border)",
+                opacity: isPending ? 0.6 : 1,
+                cursor: isPending ? "default" : "pointer",
+              }}
+            >
+              Als falsch qualifiziert markieren
+            </button>
+            <button type="button" onClick={() => setFalschQualiOpen(false)} style={modalButton("ghost")}>
               Abbrechen
             </button>
           </div>

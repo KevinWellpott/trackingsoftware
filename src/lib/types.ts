@@ -163,6 +163,16 @@ export type ClosingLostReasonCode =
   | "ghosting"
   | "falsche_zielgruppe"
   | "kein_fit"
+  /**
+   * Migration 0053: Der Lead hätte schon im Erstgespräch aussortiert werden
+   * müssen (Zielgruppe stimmt, aber Budget, Entscheider oder Bedarf nicht).
+   * Kein Ergebnis des Closings, sondern der Qualifizierung: Die Analyse rechnet
+   * ihn dem SETTER an und nimmt ihn aus dem Nenner der Abschlussrate des
+   * Closers (`istFalschQualifiziert`). Gesetzt wird er über einen eigenen
+   * Knopf auf der Closing-Detailseite, nicht über die Grundauswahl von
+   * „Verloren" — deshalb steht er nicht in `CLOSING_LOST_REASON_CHOICES`.
+   */
+  | "falsch_qualifiziert"
   | "sonstiges";
 
 /** Auswahl-Reihenfolge im UI: häufigste Gründe zuerst, „Sonstiges" zuletzt.
@@ -178,8 +188,28 @@ export const CLOSING_LOST_REASON_CODES: readonly ClosingLostReasonCode[] = [
   "ghosting",
   "falsche_zielgruppe",
   "kein_fit",
+  "falsch_qualifiziert",
   "sonstiges",
 ];
+
+/**
+ * Die Auswahl im Dialog „Verloren": alle Gründe außer „Falsch qualifiziert".
+ * Der hat einen eigenen Knopf neben Gewonnen/Verloren/Nachfassen, weil er in
+ * der Analyse anders zählt als jeder Verlust — zwei Wege zum selben Code
+ * machten unklar, welcher der richtige ist.
+ */
+export const CLOSING_LOST_REASON_CHOICES: readonly ClosingLostReasonCode[] = CLOSING_LOST_REASON_CODES.filter(
+  (c) => c !== "falsch_qualifiziert",
+);
+
+/**
+ * „Falsch qualifiziert" (Migration 0053) — die EINE Definition für alle
+ * Auswertungen. Zählt beim Setter (Setting-Tab) und fällt aus dem Nenner der
+ * Abschlussrate des Closers (Closing-Tab, Funnel-Tab, Vergleichsseite).
+ */
+export function istFalschQualifiziert(r: { status: string | null; lost_reason_code?: string | null }): boolean {
+  return r.status === "verloren" && r.lost_reason_code === "falsch_qualifiziert";
+}
 
 /**
  * Labels an EINER Stelle — sonst erfindet sie jeder Tab neu, und die
@@ -195,6 +225,7 @@ export const CLOSING_LOST_REASON_LABELS: Record<ClosingLostReasonCode, string> =
   ghosting: "Ghosting",
   falsche_zielgruppe: "Falsche Zielgruppe",
   kein_fit: "Kein Fit",
+  falsch_qualifiziert: "Falsch qualifiziert",
   sonstiges: "Sonstiges",
 };
 

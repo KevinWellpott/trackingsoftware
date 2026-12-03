@@ -32,6 +32,7 @@ import {
 } from "@/lib/analyseData";
 import { channelLabel, channelOf, type ChannelKey } from "@/lib/channels";
 import { gespraechsPersonOf } from "@/lib/personResolution";
+import { istFalschQualifiziert } from "@/lib/types";
 import {
   DIMENSION_KEYS,
   type CompareData,
@@ -245,6 +246,12 @@ export function buildFacts(src: CompareSources): CompareData {
   // Setting — ohne diese Kette landete jeder Umsatz unter „ohne Kanal", und
   // „Umsatz pro DM" wäre nicht kanalrein.
   const kanalOfSetting = new Map<string, ChannelKey>();
+  // Settings, deren Closing „Falsch qualifiziert" endete (Migration 0053) —
+  // gezählt am Setting, also beim Setter.
+  const falschQualiSettings = new Set<string>();
+  for (const c of src.closings) {
+    if (c.setting_call_id && istFalschQualifiziert(c)) falschQualiSettings.add(c.setting_call_id);
+  }
 
   for (const r of src.settings) {
     const dims = emptyDims();
@@ -260,6 +267,7 @@ export function buildFacts(src: CompareSources): CompareData {
       // Termine noch bevorsteht. Deckungsgleich mit Setting- und Uebersichtstab.
       setting_decided: r.show_status === "show" || r.show_status === "no_show" ? 1 : 0,
       setting_quali: isQualifiedSetting(r) ? 1 : 0,
+      setting_falsch_quali: falschQualiSettings.has(r.id) ? 1 : 0,
       setting_dead: r.status === "dead" ? 1 : 0,
       // Der Termin bleibt in `settings` stehen — die Vergleichsseite zaehlt
       // Termine wie Setting-Tab und Uebersicht in der ABSOLUTEN Definition
@@ -280,6 +288,7 @@ export function buildFacts(src: CompareSources): CompareData {
     push(closingEffDate(r), dims, {
       closings: 1,
       closing_shows: r.show_status === "show" ? 1 : 0,
+      closing_win_base: r.show_status === "show" && !istFalschQualifiziert(r) ? 1 : 0,
       won: won ? 1 : 0,
       lost: r.status === "verloren" ? 1 : 0,
       revenue: won ? Number(r.deal_volume) || 0 : 0,

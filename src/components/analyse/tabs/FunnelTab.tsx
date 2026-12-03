@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
+import { istFalschQualifiziert } from "@/lib/types";
 import {
   CalendarCheck, CalendarX, Coins, Euro, Filter, GitBranch, Handshake, MessageCircle, PhoneCall, TrendingUp,
   UserRound,
@@ -491,6 +492,10 @@ export async function FunnelTab({
     // mit Closing-Tab und Vergleichsseite — dieselbe Kennzahl darf nicht je nach
     // Ansicht einen anderen Nenner haben.
     closingShows: {} as Record<string, number>,
+    // Nenner der Abschlussrate seit Migration 0053: erschienene Closings OHNE
+    // „Falsch qualifiziert" (`istFalschQualifiziert`). Die Stufe „Shows
+    // Closing" im Trichter zählt sie weiter mit — dort geht es um Mengen.
+    winBase: {} as Record<string, number>,
     won: {} as Record<string, number>,
   };
   const addBucket = (map: Record<string, number>, day: string, n = 1): void => {
@@ -699,6 +704,7 @@ export async function FunnelTab({
     }
     addBucket(byBucket.closings, day);
     if (show) addBucket(byBucket.closingShows, day);
+    if (show && !istFalschQualifiziert(r)) addBucket(byBucket.winBase, day);
     if (won) addBucket(byBucket.won, day);
   }
 
@@ -1285,7 +1291,7 @@ export async function FunnelTab({
               { key: "quali", label: "Qualifiziert", kind: "count", values: byBucket.quali },
               { key: "closings", label: "Closings", kind: "count", values: byBucket.closings },
               { key: "won", label: "Gewonnen", kind: "count", values: byBucket.won, defaultOn: true },
-              { key: "winRate", label: "Abschlussrate", kind: "rate", values: byBucket.won, denominator: byBucket.closingShows },
+              { key: "winRate", label: "Abschlussrate", kind: "rate", values: byBucket.won, denominator: byBucket.winBase },
             ]}
             rangeLabel={`${fmtDay(from)} – ${fmtDay(toEff)}`}
           />

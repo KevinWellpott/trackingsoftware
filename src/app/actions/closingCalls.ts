@@ -326,7 +326,17 @@ export async function setClosingOutcome(input: {
     .from("closing_calls")
     .update(withNoShowResolutionCleared(withFollowUpDateSynced(patch)))
     .eq("id", input.closingId);
-  if (error) return { error: error.message };
+  if (error) {
+    // 23514 = CHECK verletzt. Bei „Falsch qualifiziert" heißt das fast sicher:
+    // Die Datenbank kennt den Code noch nicht (Muster 0043).
+    if (
+      lostReasonCode === "falsch_qualifiziert" &&
+      (error.code === "23514" || /check constraint/i.test(error.message))
+    ) {
+      return { error: "„Falsch qualifiziert“ ist in der Datenbank noch nicht freigeschaltet — Migration 0053 fehlt." };
+    }
+    return { error: error.message };
+  }
   await durchfuehrungVorbelegen("closing_calls", input.closingId);
 
   // Verloren ist kein Ende — der Lead bekommt ein Recycling-Datum, dessen
