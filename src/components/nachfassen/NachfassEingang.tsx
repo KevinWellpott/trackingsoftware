@@ -47,11 +47,20 @@ import {
   schnellwahl,
   versucheInFolge,
   vorschlagNaechsterKontakt,
-  type NachfassFilter,
   type NachfassGruppe,
   type NachfassReiter,
 } from "@/lib/nachfassRegel";
 import type { NachfassAnzeige, NachfassWer } from "@/lib/nachfassenData";
+import {
+  LEERER_FILTER,
+  filterInUrl,
+  filtere,
+  istLeer,
+  wirksamerFilter,
+  type FilterAchse,
+  type NachfassFilterAuswahl,
+} from "@/lib/nachfassFilter";
+import { NachfassFilterLeiste } from "@/components/nachfassen/NachfassFilterLeiste";
 
 type Props = {
   eintraege: NachfassAnzeige[];
@@ -64,7 +73,8 @@ type Props = {
   wer: NachfassWer;
   darfAlle: boolean;
   reiter: NachfassReiter;
-  filter: NachfassFilter;
+  /** Filter aus der Adresse (`?art=&stand=&kontakt=&person=&grund=`). */
+  filter: NachfassFilterAuswahl;
   /** Suchbegriff aus der Adresse (`?q=`) — überlebt den Wechsel auf „Ganze Organisation“. */
   q?: string;
 };
@@ -825,6 +835,18 @@ export function NachfassEingang(props: Props) {
   const [sammelTag, setSammelTag] = useState<string | null>(() => plusWerktage(today, 1));
   const [fortschritt, setFortschritt] = useState<{ fertig: number; gesamt: number } | null>(null);
   const [sichtbar, setSichtbar] = useState(SEITE_GROESSE);
+  // Filter (04.12.): im Browser, damit ein Klick sofort wirkt — der Eingang
+  // wird dafür nicht neu geladen. Die Adresse zieht per replaceState nach,
+  // so überlebt er Neuladen, Reiterwechsel und geteilte Links.
+  const [filter, setFilterRoh] = useState<NachfassFilterAuswahl>(props.filter);
+  const setFilter = (next: NachfassFilterAuswahl) => {
+    setFilterRoh(next);
+    setSichtbar(SEITE_GROESSE);
+    setAuswahl(new Set());
+    const url = new URL(window.location.href);
+    filterInUrl(url, next);
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url.href);
+  };
   const [pending, start] = useTransition();
   const { confirm, dialog } = useConfirm();
 
@@ -915,12 +937,32 @@ export function NachfassEingang(props: Props) {
     return () => clearTimeout(t);
   }, [toast]);
 
-  const gefiltert = useMemo(
-    () => (props.filter === "alle" ? eintraege : eintraege.filter((e) => e.quelle === props.filter)),
-    [eintraege, props.filter],
+  const wirksam = useMemo(
+    () => wirksamerFilter(filter, { wiedervorlage: props.reiter === "wiedervorlage", alle: props.wer === "alle" }),
+    [filter, props.reiter, props.wer],
   );
+  const gefiltert = useMemo(() => filtere(eintraege, wirksam), [eintraege, wirksam]);
   const gruppen = useMemo(() => gruppiere(gefiltert, today, nowMs), [gefiltert, today, nowMs]);
   const alleGruppen = useMemo(() => gruppiere(eintraege, today, nowMs), [eintraege, today, nowMs]);
+  // Grundlage der Zahlen an den Filter-Chips: der aktuelle Reiter, ungefiltert.
+  const reiterBasis = useMemo(
+    () => REITER_GRUPPEN[props.reiter].flatMap((g) => alleGruppen.get(g) ?? []),
+    [alleGruppen, props.reiter],
+  );
+  const reiterTreffer = REITER_GRUPPEN[props.reiter].reduce((n, g) => n + (gruppen.get(g)?.length ?? 0), 0);
+  const filterAktiv = !istLeer(wirksam);
+  // Nur die sichtbaren Achsen ändern; was hier nicht wirkt, bleibt stehen.
+  const sichtbareAchsen: FilterAchse[] = [
+    "art",
+    "kontakt",
+    ...(props.reiter === "wiedervorlage" ? (["grund"] as const) : (["stand"] as const)),
+    ...(props.wer === "alle" ? (["person"] as const) : []),
+  ];
+  const filterAendern = (next: NachfassFilterAuswahl) => {
+    const neu = { ...filter };
+    for (const a of sichtbareAchsen) (neu as Record<FilterAchse, string[]>)[a] = next[a];
+    setFilter(neu);
+  };
   // Suche: über alle Reiter und Quellen — wer sucht, will ihn finden, egal wo.
   const suchGruppen = useMemo(
     () =>
@@ -936,7 +978,6 @@ export function NachfassEingang(props: Props) {
   const eingangKeys = useMemo(() => new Set(eintraege.map((e) => e.key)), [eintraege]);
   const kopf = kopfzahlen(alleGruppen, props.heuteErledigt);
   const aufraeumenAnzahl = alleGruppen.get("aufraeumen")?.length ?? 0;
-  const wiedervorlageAnzahl = alleGruppen.get("wiedervorlage")?.length ?? 0;
 
   const setParam = (key: string, value: string | null) => {
     const url = new URL(window.location.href);
@@ -957,16 +998,27 @@ export function NachfassEingang(props: Props) {
     router.refresh();
   };
 
+  // Die Zahlen an den Reitern folgen dem Filter — sie sagen, was ein Klick
+  // zeigt. Die Kopfzahlen oben bleiben das Gesamtbild.
+  // Je Reiter mit dem Filter, wie er DORT wirkt (der Stand gilt in der
+  // Wiedervorlage nicht, der Grund nur dort).
+  const filterFuer = (r: NachfassReiter) =>
+    wirksamerFilter(filter, { wiedervorlage: r === "wiedervorlage", alle: props.wer === "alle" });
+  const zahlIn = (r: NachfassReiter) =>
+    filtere(
+      REITER_GRUPPEN[r].flatMap((g) => alleGruppen.get(g) ?? []),
+      filterFuer(r),
+    ).length;
   const reiterOptionen: { value: NachfassReiter; label: string }[] = [
-    { value: "faellig", label: `Fällig ${kopf.ueberfaellig + kopf.heute}` },
-    { value: "demnaechst", label: `Demnächst ${kopf.dieseWoche}` },
-    { value: "wartet", label: "Wartet" },
+    { value: "faellig", label: `Fällig ${zahlIn("faellig")}` },
+    { value: "demnaechst", label: `Demnächst ${zahlIn("demnaechst")}` },
+    { value: "wartet", label: istLeer(filterFuer("wartet")) ? "Wartet" : `Wartet ${zahlIn("wartet")}` },
     ...(aufraeumenAnzahl > 0 || props.reiter === "aufraeumen"
-      ? [{ value: "aufraeumen" as const, label: `Aufräumen ${aufraeumenAnzahl}` }]
+      ? [{ value: "aufraeumen" as const, label: `Aufräumen ${zahlIn("aufraeumen")}` }]
       : []),
     // Eigener Reiter, nie im Badge (Punkt 8). Immer sichtbar: Er ist auch der
     // Weg zur Ablage, seit die keinen Navigationspunkt mehr hat.
-    { value: "wiedervorlage" as const, label: `Wiedervorlage ${wiedervorlageAnzahl}` },
+    { value: "wiedervorlage" as const, label: `Wiedervorlage ${zahlIn("wiedervorlage")}` },
   ];
 
   const sichtbareGruppen: readonly NachfassGruppe[] = suchAktiv ? GRUPPEN_REIHENFOLGE : REITER_GRUPPEN[props.reiter];
@@ -1090,17 +1142,6 @@ export function NachfassEingang(props: Props) {
           onChange={(v) => setParam("reiter", v === "faellig" ? null : v)}
           ariaLabel="Ansicht"
         />
-        <Segmented
-          options={[
-            { value: "alle", label: "Alle" },
-            { value: "termin", label: "Termine" },
-            { value: "rueckruf", label: "Rückrufe" },
-          ]}
-          value={props.filter}
-          onChange={(v) => setParam("quelle", v === "alle" ? null : v)}
-          size="sm"
-          ariaLabel="Quelle"
-        />
         <label className="nf-suche">
           <Search size={14} aria-hidden />
           <input
@@ -1139,6 +1180,17 @@ export function NachfassEingang(props: Props) {
           {alleDetails ? "Details ausblenden" : "Details einblenden"}
         </button>
       </div>
+
+      <NachfassFilterLeiste
+        basis={reiterBasis}
+        auswahl={wirksam}
+        onChange={filterAendern}
+        onReset={() => setFilter(LEERER_FILTER)}
+        treffer={reiterTreffer}
+        wiedervorlage={props.reiter === "wiedervorlage"}
+        alle={props.wer === "alle"}
+        suchAktiv={suchAktiv}
+      />
 
       {sammelGruppe && (
         <div className="card" style={{ padding: "var(--sp-6) var(--sp-7)", display: "grid", gap: "var(--sp-4)" }}>
@@ -1309,7 +1361,14 @@ export function NachfassEingang(props: Props) {
 
       {!suchAktiv && sichtbareGruppen.every((g) => (anzeigeGruppen.get(g) ?? []).length === 0) && (
         <div className="card" style={{ padding: "var(--sp-11) var(--sp-7)", textAlign: "center", color: "var(--text-secondary)" }}>
-          {props.reiter === "faellig"
+          {filterAktiv ? (
+            <span style={{ display: "inline-flex", flexWrap: "wrap", gap: "var(--sp-4)", alignItems: "center", justifyContent: "center" }}>
+              Nichts für diesen Filter.
+              <Button size="sm" variant="secondary" onClick={() => setFilter(LEERER_FILTER)}>
+                Filter zurücksetzen
+              </Button>
+            </span>
+          ) : props.reiter === "faellig"
             ? "Nichts fällig. Wer offen ist, steht mit seinem nächsten Kontakt unter „Demnächst“ oder „Wartet“."
             : props.reiter === "wiedervorlage"
               ? "Keine Wiedervorlage fällig."

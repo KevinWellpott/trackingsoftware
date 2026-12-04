@@ -162,7 +162,7 @@ describe("2 · Handlungsrelevantes bleibt ohne Klick sichtbar", () => {
     // steht im Reiter, die Erklärung steht über der Liste — beides ohne Klick.
     assert.doesNotMatch(NACHFASSEN, /ausgeblendet/);
     assert.doesNotMatch(NACHFASSEN, /Trotzdem anzeigen/);
-    assert.match(NACHFASSEN, /label: `Aufräumen \$\{aufraeumenAnzahl\}`/);
+    assert.match(NACHFASSEN, /label: `Aufräumen \$\{zahlIn\("aufraeumen"\)\}`/);
     // Regel seit 28.11.: sichtbar bleibt die ZAHL, die Erklärung steht im Info-Icon.
     sichtbar("/nachfassen", NACHFASSEN, ["Noch {sammelListe.length} offen"]);
     assert.match(versteckt(NACHFASSEN), /Altbestand vor dem Start des Eingangs/);

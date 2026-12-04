@@ -2,7 +2,8 @@ import { NachfassEingang } from "@/components/nachfassen/NachfassEingang";
 import { InfoPopover } from "@/components/ui/InfoPopover";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { ladeNachfassen } from "@/lib/nachfassenData";
-import { parseFilter, parseReiter } from "@/lib/nachfassRegel";
+import { parseReiter } from "@/lib/nachfassRegel";
+import { parseFilterAuswahl } from "@/lib/nachfassFilter";
 
 // Der Nachfass-Eingang (docs/nachfassen-umbau/PLAN-nachfass-eingang.md): EIN
 // Ort für alles, was heute einen Kontakt braucht. Route, Datei und
@@ -14,10 +15,11 @@ export const dynamic = "force-dynamic";
 export default async function NachfassenPage({
   searchParams,
 }: {
-  searchParams: Promise<{ reiter?: string; quelle?: string; wer?: string; q?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const sp = await searchParams;
   const daten = await ladeNachfassen(sp.wer === "alle" ? "alle" : "mein");
+  const reiter = typeof sp.reiter === "string" ? sp.reiter : undefined;
   if (!daten) return null;
 
   return (
@@ -44,8 +46,8 @@ export default async function NachfassenPage({
       />
       <NachfassEingang
         {...daten}
-        reiter={parseReiter(sp.reiter)}
-        filter={parseFilter(sp.quelle)}
+        reiter={parseReiter(reiter)}
+        filter={parseFilterAuswahl(sp)}
         q={typeof sp.q === "string" ? sp.q.slice(0, 80) : ""}
       />
     </div>

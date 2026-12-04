@@ -76,13 +76,6 @@ export function parseReiter(raw: string | null | undefined): NachfassReiter {
   return raw === "demnaechst" || raw === "wartet" || raw === "aufraeumen" || raw === "wiedervorlage" ? raw : "faellig";
 }
 
-/** Quellen-Filter der Seite — Recycling hat seinen eigenen Reiter. */
-export type NachfassFilter = "alle" | "termin" | "rueckruf";
-
-export function parseFilter(raw: string | null | undefined): NachfassFilter {
-  return raw === "termin" || raw === "rueckruf" ? raw : "alle";
-}
-
 /**
  * Ab wie vielen Versuchen in Folge ohne Erreichen die Zeile „aufgeben?"
  * vorschlägt. Ein Vorschlag, keine Automatik — nichts verschwindet ohne Klick

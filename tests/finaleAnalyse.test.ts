@@ -11,13 +11,13 @@ import {
   gruppeVon,
   gruppiere,
   heuteVorbeiOhneErgebnis,
-  parseFilter,
   parseReiter,
   plusWerktage,
   REITER_GRUPPEN,
   SAMMEL_PAKET,
   type NachfassEintrag,
 } from "@/lib/nachfassRegel";
+import { parseFilterAuswahl } from "@/lib/nachfassFilter";
 import { anteil, euroAchse, prozent, veraenderung, zahl } from "@/lib/zahl";
 
 function read(relative: string): string {
@@ -185,7 +185,7 @@ describe("Punkt 8 — Wiedervorlage als eigener Reiter", () => {
   });
   test("Reiter und Filter", () => {
     assert.equal(parseReiter("wiedervorlage"), "wiedervorlage");
-    assert.equal(parseFilter("recycling"), "alle", "alte Links fallen auf „Alle“");
+    assert.deepEqual(parseFilterAuswahl({ quelle: "recycling" }).art, [], "alte Links fallen auf „Alle“");
   });
 });
 

@@ -5102,6 +5102,99 @@ a.nf-name:hover { color: var(--accent-text); }
 }
 .nf-details-schalter:hover { background: var(--hover); color: var(--text-primary); }
 
+/* Filterleiste in „Heute“ (04.12.): einklappbar, Chips mit Zahl.
+   Aktiv = Akzentfläche wie der Filter-Schalter der Analyse. */
+.nf-filter { padding: var(--sp-4) var(--sp-6); display: grid; gap: var(--sp-5); }
+.nf-filter-kopf { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); min-height: 32px; }
+.nf-filter-schalter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 30px;
+  padding: 0 var(--sp-5);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-md);
+  background: transparent;
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.nf-filter-schalter:hover { background: var(--hover); color: var(--text-primary); }
+.nf-filter-pfeil { opacity: 0.7; transition: transform var(--dur-2) var(--ease-out); }
+.nf-filter[data-offen="true"] .nf-filter-pfeil { transform: rotate(180deg); }
+.nf-filter-anzahl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-full);
+  background: var(--orange-500);
+  color: var(--surface-0);
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.nf-filter-aktiv { display: flex; flex-wrap: wrap; gap: var(--sp-3); min-width: 0; }
+.nf-filter-stand {
+  margin-left: auto;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.nf-filter-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 8px;
+}
+.nf-filter-reset:hover { background: var(--hover); color: var(--text-primary); }
+.nf-filter-panel {
+  display: grid;
+  gap: var(--sp-5);
+  padding-top: var(--sp-5);
+  border-top: 1px solid var(--border-subtle);
+}
+.nf-filter-gruppe { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: start; gap: var(--sp-4); }
+.nf-filter-gruppe > .eyebrow { padding-top: 7px; }
+.nf-chips { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.nf-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 var(--sp-5);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-full);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nf-chip:hover:not(:disabled) { background: var(--hover); color: var(--text-primary); }
+.nf-chip[aria-pressed="true"] { border-color: var(--border-accent); background: var(--accent-muted); color: var(--orange-300); }
+.nf-chip:disabled { opacity: 0.45; cursor: default; }
+.nf-chip-zahl { font-size: var(--fs-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.nf-chip[aria-pressed="true"] .nf-chip-zahl { color: inherit; opacity: 0.8; }
+@media (max-width: 767px) {
+  .nf-filter-gruppe { grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+  .nf-filter-gruppe > .eyebrow { padding-top: 0; }
+  .nf-chip { min-height: 36px; }
+}
+
 /* Suche in „Heute“ (02.12.): Feld in der Filterzeile, Treffer aus allen
    Reitern, darunter „Nicht in Heute“ mit dem Grund je Lead. */
 .nf-suche { position: relative; display: inline-flex; align-items: center; flex: 0 1 260px; min-width: 180px; }

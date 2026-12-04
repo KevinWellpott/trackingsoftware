@@ -285,8 +285,15 @@ dritten „Nicht erreicht" liest dieselbe Serie wie der Server (letzte zwei Anwa
 - **Wiedervorlage ist ein eigener Reiter in „Heute"** (`?reiter=wiedervorlage`). Alles aus
   `recycle_tasks` steht dort (Gruppe `wiedervorlage`, `gruppeVon` prüft die Quelle zuerst) —
   NICHT mehr in „Fällig" und NICHT im Badge. Grund: Im Dezember und Januar werden
-  mehrere Hundert bis über tausend Leads auf einmal fällig. Die Altfall-Regel gilt für sie nicht. Der Quellen-Filter kennt nur noch Alle ·
-  Termine · Rückrufe (`?quelle=recycling` fällt auf „Alle"). Auf dem Bildschirm heißt das
+  mehrere Hundert bis über tausend Leads auf einmal fällig. Die Altfall-Regel gilt für sie nicht. Seit 04.12.2026 trägt „Heute" eine
+  einklappbare **Filterleiste** (`src/lib/nachfassFilter.ts`, `NachfassFilterLeiste`) statt des
+  Schalters Alle · Termine · Rückrufe: Art (Erstgespräch · Closing · Rückruf · Lead) · Stand
+  (Ergebnis fehlt · Kein Termin · Abgesagt · No-Show · Erschienen · Nachfassen) · Kontakt (aus dem
+  Protokoll `nachfass_kontakte`) · Zuständig (nur „Ganze Organisation") · Grund (nur
+  Wiedervorlage). Innerhalb einer Achse ODER, zwischen den Achsen UND; gefiltert wird im Browser,
+  die Adresse trägt `?art=&stand=&kontakt=&person=&grund=`, ein alter Link `?quelle=termin|rueckruf`
+  wird zur Art. Der Filter schneidet nur: Gruppen, Badge und Kopfzahlen bleiben ungefiltert, die
+  Zahlen an den Reitern folgen ihm. Auf dem Bildschirm heißt das
   Recycling überall „Wiedervorlage"; Code, RPCs und Spalten behalten ihre Namen.
 - **Badge schlank**: `getNavCounts` und das Dashboard lesen `ladeNachfassenSchlank()` —
   dieselbe Funktion wie die Seite (`ladeIntern(…, schlank = true)`), ohne `recycle_tasks`, ohne

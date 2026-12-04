@@ -283,7 +283,7 @@ describe("Tooltips", () => {
     // finden. Der Reiter steht immer da, auch mit 0 Einträgen.
     const eingang = readFileSync(fileURLToPath(new URL("../src/components/nachfassen/NachfassEingang.tsx", import.meta.url)), "utf8");
     assert.match(eingang, /<Link href="\/ablage"/);
-    assert.match(eingang, /\{ value: "wiedervorlage" as const, label: `Wiedervorlage \$\{wiedervorlageAnzahl\}` \}/);
+    assert.match(eingang, /\{ value: "wiedervorlage" as const, label: `Wiedervorlage \$\{zahlIn\("wiedervorlage"\)\}` \}/);
   });
 });
 

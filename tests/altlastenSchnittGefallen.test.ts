@@ -197,7 +197,7 @@ describe("B · Der Eingang verliert nichts und versteckt nichts", () => {
     const alt = eintraege.find((e) => e.key === "alt")!;
     assert.equal(gruppeVon(alt, HEUTE, JETZT, START), "aufraeumen");
     // Sichtbar und gezählt: Der Reiter trägt seine Zahl …
-    assert.match(EINGANG, /label: `Aufräumen \$\{aufraeumenAnzahl\}`/);
+    assert.match(EINGANG, /label: `Aufräumen \$\{zahlIn\("aufraeumen"\)\}`/);
     // … und verschwindet erst, wenn er leer ist.
     assert.match(EINGANG, /aufraeumenAnzahl > 0 \|\| props\.reiter === "aufraeumen"/);
     // Entscheidung: die drei Sammelaktionen.
