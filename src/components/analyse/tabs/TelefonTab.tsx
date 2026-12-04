@@ -8,7 +8,8 @@ import {
 import type { AccessContext } from "@/lib/access";
 import { createClient } from "@/lib/supabase/server";
 import { rpcAll } from "@/lib/supabase/fetchAll";
-import { loadPhoneLeads, phoneLeadDay, type AnalysePhoneLead } from "@/lib/analyseData";
+import { loadPhoneLeads, loadSettingCalls, phoneLeadDay, type AnalysePhoneLead } from "@/lib/analyseData";
+import { personOf } from "@/lib/personResolution";
 import {
   CALL_KIND_LABELS,
   loadCallAttempts,
@@ -77,11 +78,13 @@ type Totals = {
   calls: number;
   decider: number;
   appts: number;
+  /** Im Zeitraum GEBUCHTE Telefon-Termine, Person = wer gebucht hat (personOf). */
+  booked: number;
   callbacks: number;
   dead: number;
 };
 
-const ZERO = (): Totals => ({ calls: 0, decider: 0, appts: 0, callbacks: 0, dead: 0 });
+const ZERO = (): Totals => ({ calls: 0, decider: 0, appts: 0, booked: 0, callbacks: 0, dead: 0 });
 
 /**
  * Untergrenze für den Nenner einer angezeigten Quote (Live-Test 26.11., N13).
@@ -438,7 +441,7 @@ export async function TelefonTab({
   const supabase = await createClient();
   const eff = canCompare ? null : access.user.id;
 
-  const [res, prevRes, leadsRaw, attemptData] = await Promise.all([
+  const [res, prevRes, leadsRaw, attemptData, settings] = await Promise.all([
     rpcAll(supabase, "rpc_phone_day_metrics", {
       p_workspace_id: access.workspace_id,
       p_from: from,
@@ -453,6 +456,7 @@ export async function TelefonTab({
     }),
     loadPhoneLeads(supabase, access, canCompare),
     loadCallAttempts(supabase, access, canCompare, from, to),
+    loadSettingCalls(supabase, access, canCompare),
   ]);
 
   if (res.error) {
@@ -567,6 +571,7 @@ export async function TelefonTab({
     calls: {} as Record<string, number>,
     decider: {} as Record<string, number>,
     appts: {} as Record<string, number>,
+    booked: {} as Record<string, number>,
   };
 
   for (const r of rows) {
@@ -593,13 +598,39 @@ export async function TelefonTab({
     byBucket.appts[bk] = (byBucket.appts[bk] ?? 0) + appts;
   }
 
+  // ── Termine GELEGT: im Zeitraum gebucht, bei der buchenden Person ──
+  // „Termine aus Erstkontakten" hängt am Tag des ERSTEN Anrufs und am Inhaber
+  // der Liste. Ein Lead, der letzte Woche zum ersten Mal angerufen und heute
+  // terminiert wurde, steht dort in der letzten Woche — für „diese Woche"
+  // sah es aus, als wäre kein Termin gelegt worden (Meldung 04.12.). Diese
+  // Zahl ist dieselbe wie „Termine gelegt" im LinkedIn-Tab und auf `/`:
+  // Stichtag `setting_calls.created_at` (Berliner Tag), Person `personOf()`.
+  let prevBooked = 0;
+  for (const sc of settings) {
+    if (sc.source_type !== "telefon") continue;
+    const uid = personOf(sc);
+    const member = uid ? nameById.get(uid) : undefined;
+    if (!member && !allSelected) continue;
+    const day = berlinDateISO(sc.created_at);
+    if (day >= prevFrom && day <= prevTo) {
+      prevBooked += 1;
+      continue;
+    }
+    if (day < from || day > to) continue;
+    const name = member ?? OHNE;
+    ensure(name);
+    totals.get(name)!.booked += 1;
+    const bk = bucketOf(day, from, to, granularity);
+    byBucket.booked[bk] = (byBucket.booked[bk] ?? 0) + 1;
+  }
+
   // ── Personen ohne jede Aktivität ausblenden ──────────────────
   // Nicht jedes Teammitglied telefoniert. Eine Nullzeile liest sich aber wie
   // ein gemessenes Ergebnis („hat nichts geschafft") statt wie „macht diesen
   // Kanal nicht". Eine harte Namensliste wäre beim nächsten Personalwechsel
   // falsch — die Aktivität selbst ist das Kriterium, das mitwächst.
   const hasActivity = (t: Totals): boolean =>
-    t.calls > 0 || t.decider > 0 || t.appts > 0 || t.callbacks > 0 || t.dead > 0;
+    t.calls > 0 || t.decider > 0 || t.appts > 0 || t.booked > 0 || t.callbacks > 0 || t.dead > 0;
 
   const allNames = [...selectedMembers.map((m) => m.username), OHNE];
   const names = allNames.filter((n) => {
@@ -614,6 +645,7 @@ export async function TelefonTab({
     sum.calls += t.calls;
     sum.decider += t.decider;
     sum.appts += t.appts;
+    sum.booked += t.booked;
     sum.callbacks += t.callbacks;
     sum.dead += t.dead;
   }
@@ -644,6 +676,7 @@ export async function TelefonTab({
   const prevCallbackRate = quote(prevSum.callbacks, prevSum.calls);
 
   const callsSpark = buckets.map((b) => byBucket.calls[b.key] ?? 0);
+  const bookedSpark = buckets.map((b) => byBucket.booked[b.key] ?? 0);
 
   // ── Lead-Ebene: Versuche ────────────────────────────────────
   const attemptCells = [ZERO_LEAD(), ZERO_LEAD(), ZERO_LEAD()];
@@ -689,6 +722,7 @@ export async function TelefonTab({
         calls: t.calls,
         decider: t.decider,
         deciderRate: quote(t.decider, t.calls),
+        booked: t.booked,
         appts: t.appts,
         apptRate: quote(t.appts, t.calls),
         callbacks: t.callbacks,
@@ -701,6 +735,7 @@ export async function TelefonTab({
     calls: sum.calls,
     decider: sum.decider,
     deciderRate,
+    booked: sum.booked,
     appts: sum.appts,
     apptRate,
     callbacks: sum.callbacks,
@@ -719,7 +754,7 @@ export async function TelefonTab({
       <KpiBlock
         title="Volumen"
         icon={Phone}
-        cols={3}
+        cols={4}
         info={
           <InfoBody>
             <span>
@@ -734,9 +769,14 @@ export async function TelefonTab({
               &bdquo;niemand hat telefoniert&ldquo;.
             </span>
             <span>
-              <B>Termine aus Erstkontakten</B> sind gebuchte Termine derselben Erstkontakt-Kohorte — auch wenn der
-              Termin erst später zustande kam. Die Zahl unterscheidet sich deshalb von &bdquo;Termine gelegt&ldquo; (Stichtag
-              Buchung) und von den Terminen, die im Zeitraum stattfinden (Übersicht).
+              <B>Termine gelegt</B> sind Telefon-Termine, die <em>im</em> Zeitraum gebucht wurden, bei der Person,
+              die gebucht hat — dieselbe Zahl wie im LinkedIn-Tab und auf dem Dashboard.
+            </span>
+            <span>
+              <B>Termine aus Erstkontakten</B> sind gebuchte Termine derselben Erstkontakt-Kohorte und zählen am Tag
+              des <em>ersten</em> Anrufs beim Inhaber der Liste — auch wenn der Termin erst später zustande kam. Wer
+              einen Lead letzte Woche zum ersten Mal angerufen und heute terminiert hat, findet ihn dort in der
+              letzten Woche. Auf dieser Zahl beruhen die Terminquoten.
             </span>
           </InfoBody>
         }
@@ -768,11 +808,19 @@ export async function TelefonTab({
           index={1}
         />
         <KpiHero
+          label="Termine gelegt"
+          value={sum.booked}
+          delta={deltaPct(sum.booked, prevBooked)}
+          spark={bookedSpark}
+          icon={<CalendarCheck size={15} />}
+          index={2}
+        />
+        <KpiHero
           label="Termine aus Erstkontakten"
           value={sum.appts}
           delta={deltaPct(sum.appts, prevSum.appts)}
           icon={<Calendar size={15} />}
-          index={2}
+          index={3}
         />
       </KpiBlock>
 
@@ -806,7 +854,7 @@ export async function TelefonTab({
           delta={deltaPP(deciderRate, prevDeciderRate)}
           deltaLabel="vs. Vorperiode (pp)"
           icon={<UserCheck size={15} />}
-          index={3}
+          index={4}
         />
         <KpiHero
           label="Terminquote"
@@ -815,7 +863,7 @@ export async function TelefonTab({
           delta={deltaPP(apptRate, prevApptRate)}
           deltaLabel="vs. Vorperiode (pp)"
           icon={<CalendarCheck size={15} />}
-          index={4}
+          index={5}
         />
         <KpiHero
           label="Terminquote ab Entscheider"
@@ -824,7 +872,7 @@ export async function TelefonTab({
           delta={deltaPP(apptOnDecider, prevApptOnDecider)}
           deltaLabel="vs. Vorperiode (pp)"
           icon={<CalendarClock size={15} />}
-          index={5}
+          index={6}
         />
         <KpiHero
           label="Rückruf-Quote"
@@ -833,7 +881,7 @@ export async function TelefonTab({
           delta={deltaPP(callbackRate, prevCallbackRate)}
           deltaLabel="vs. Vorperiode (pp)"
           icon={<PhoneForwarded size={15} />}
-          index={6}
+          index={7}
         />
       </KpiBlock>
 
@@ -848,8 +896,9 @@ export async function TelefonTab({
           info={
             <InfoBody>
               <span>
-                Nur &bdquo;Erstkontakte&ldquo; ist zeitraumgefiltert (<code>first_call_at</code> im Fenster) —
-                Entscheider, Termine, Rückrufe und Tote sind der aktuelle Stand derselben Leads. Die Quoten sind damit
+                &bdquo;Termine gelegt&ldquo; zählt nach Buchungstag und buchender Person. Alles andere hängt an den
+                Erstkontakten (<code>first_call_at</code> im Fenster) — Entscheider, Termine aus Erstkontakten,
+                Rückrufe und Tote sind der aktuelle Stand derselben Leads. Die Quoten sind damit
                 Kohorten-Quoten, keine Tageswerte.
               </span>
               {hiddenMembers > 0 && (
@@ -872,6 +921,7 @@ export async function TelefonTab({
                 { key: "calls", label: "Erstkontakte", format: "int" },
                 { key: "decider", label: "Entscheider", format: "int" },
                 { key: "deciderRate", label: "Entscheider-Quote", format: "pct", deltaVsAvg: true },
+                { key: "booked", label: "Termine gelegt", format: "int" },
                 { key: "appts", label: "Termine aus Erstkontakten", format: "int" },
                 { key: "apptRate", label: "Terminquote", format: "pct", deltaVsAvg: true },
                 { key: "callbacks", label: "Rückrufe", format: "int" },
@@ -957,10 +1007,11 @@ export async function TelefonTab({
             series={[
               { key: "calls", label: "Erstkontakte", kind: "count", values: byBucket.calls, defaultOn: true },
               { key: "decider", label: "Entscheider", kind: "count", values: byBucket.decider },
-              { key: "appts", label: "Termine aus Erstkontakten", kind: "count", values: byBucket.appts, defaultOn: true },
+              { key: "booked", label: "Termine gelegt", kind: "count", values: byBucket.booked, defaultOn: true },
+              { key: "appts", label: "Termine aus Erstkontakten", kind: "count", values: byBucket.appts },
             ]}
             rangeLabel={rangeLabel}
-            note="Jeder Lead zählt am Tag seines Erstkontakts — Entscheider und Termine also dort, nicht am Tag des Ereignisses."
+            note="„Termine gelegt“ zählt am Buchungstag. Alles andere zählt am Tag des Erstkontakts — Entscheider und Termine aus Erstkontakten also dort, nicht am Tag des Ereignisses."
           />
         </AnalyseSection>
       </Fade>
