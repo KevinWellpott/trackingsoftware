@@ -6157,3 +6157,81 @@ a.nf-name:hover { color: var(--accent-text); }
   cursor: pointer;
 }
 .pm-abmelden:hover { background: var(--danger-bg, var(--hover)); color: var(--danger-fg); }
+
+/* ── „Heute“: Markierungen (14.12.2026, Migration 0055) ──
+   Vier feste Farben, je Label eine: blau = In Absprache, orange = Wichtig,
+   gold = Wartet, grün = Angebot raus. Ruhig wie das Status-Badge: ein Hauch
+   Farbe im Grund, ein Punkt davor. Privat = gestrichelter Rand und Schloss. */
+.nf-mark-chip,
+.nf-mark-wahl,
+.nf-mark-knopf { --mark: var(--text-muted); }
+:is(.nf-mark-chip, .nf-mark-wahl, .nf-mark-knopf)[data-label="in_absprache"] { --mark: var(--info-fg); }
+:is(.nf-mark-chip, .nf-mark-wahl, .nf-mark-knopf)[data-label="wichtig"] { --mark: var(--accent); }
+:is(.nf-mark-chip, .nf-mark-wahl, .nf-mark-knopf)[data-label="wartet"] { --mark: var(--gold); }
+:is(.nf-mark-chip, .nf-mark-wahl, .nf-mark-knopf)[data-label="angebot"] { --mark: var(--success-fg); }
+.nf-mark-spalte { display: inline-flex; justify-self: center; }
+.nf-mark-knopf { color: var(--text-subtle, var(--text-muted)); opacity: 0.55; }
+.nachfass-zeile:hover .nf-mark-knopf,
+.nf-mark-knopf:focus-visible,
+.nf-mark-knopf[aria-pressed="true"] { opacity: 1; }
+.nf-mark-knopf[aria-pressed="true"] { color: var(--mark); }
+@media (hover: none) { .nf-mark-knopf { opacity: 1; } }
+.nf-mark-chip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 21px;
+  max-width: 260px;
+  padding: 0 8px;
+  border-radius: var(--r-full);
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--mark) 13%, var(--surface-3));
+}
+.nf-mark-chip[data-privat] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mark) 55%, transparent);
+}
+.nf-mark-chip > svg { color: var(--mark); flex-shrink: 0; }
+.nf-mark-punkt { width: 6px; height: 6px; border-radius: 50%; background: var(--mark); flex-shrink: 0; }
+.nf-mark-notiz {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.nf-mark-notiz::before { content: "·"; margin-right: 5px; }
+.nf-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.nf-mark-fenster { display: grid; gap: var(--sp-5); padding: var(--sp-6); }
+.nf-mark-hinweis { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-muted); }
+.nf-mark-labels { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.nf-mark-wahl {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: var(--r-md, 10px);
+  border: 1px solid var(--border-default);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.nf-mark-wahl:hover { background: var(--hover); }
+.nf-mark-wahl[aria-checked="true"] {
+  border-color: var(--mark);
+  background: color-mix(in srgb, var(--mark) 12%, transparent);
+}
+.nf-mark-meta { font-size: var(--fs-sm); color: var(--text-muted); }
+.nf-mark-knoepfe { display: flex; justify-content: flex-end; gap: var(--sp-3); }
+.nf-kopf > .nf-mark-chip:last-child { min-width: 0; flex-shrink: 1; }
+@media (max-width: 640px) {
+  .nf-mark-notiz { display: none; }
+  .nf-kopf { flex-wrap: wrap; }
+}

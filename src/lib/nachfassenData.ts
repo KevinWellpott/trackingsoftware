@@ -15,6 +15,27 @@ import { createClient } from "@/lib/supabase/server";
 import { fetchAllRows } from "@/lib/supabase/fetchAll";
 import { DURATION_MIN } from "@/lib/termine";
 import { heuteVorbeiOhneErgebnis, istAltfall } from "@/lib/nachfassRegel";
+import {
+  CLOSING_COLS as BEGRUENDUNG_CLOSING_COLS,
+  KONTAKT_COLS as BEGRUENDUNG_KONTAKT_COLS,
+  LEAD_COLS as BEGRUENDUNG_LEAD_COLS,
+  SETTING_COLS as BEGRUENDUNG_SETTING_COLS,
+  begruende,
+  type KontaktRow as BegruendungKontaktRow,
+  type LeadRow as BegruendungLeadRow,
+  type NachfassSuchTreffer,
+  type TerminRow as BegruendungTerminRow,
+} from "@/lib/nachfassBegruendung";
+import {
+  KEINE_MARKIERUNG,
+  MARKIERUNG_COLS,
+  ausserhalbKeys,
+  idsNachArt,
+  markierungenFuer,
+  nachKey,
+  type LeadMarkierungen,
+  type MarkierungRow,
+} from "@/lib/markierung";
 import type { NachfassArt, NachfassEintrag, NachfassKontaktKurz } from "@/lib/nachfassRegel";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
@@ -57,7 +78,16 @@ export type NachfassAnzeige = NachfassEintrag & {
   stand: string | null;
   /** Farbe des Badges: rot = nicht erschienen, blau = Nachfassen vereinbart, sonst ruhig. */
   ton: "rot" | "blau" | "neutral";
+  /**
+   * Markierungen (14.12., Migration 0055): die der Organisation und die eigene
+   * private — auch geerbt von einem Vorgänger desselben Leads. Reine
+   * Information, keine Gruppe und kein Badge hängt daran.
+   */
+  markierungen: LeadMarkierungen;
 };
+
+/** Ein markierter Lead, der gerade NICHT in diesem „Heute“ steht — mit Grund. */
+export type MarkiertAusserhalb = NachfassSuchTreffer & { markierungen: LeadMarkierungen };
 
 export type NachfassenDaten = {
   eintraege: NachfassAnzeige[];
@@ -72,6 +102,10 @@ export type NachfassenDaten = {
    */
   vollstaendig: boolean;
   recyclingVerfuegbar: boolean;
+  /** false = Migration 0055 fehlt oder die Markierungen ließen sich nicht laden. */
+  markierungVerfuegbar: boolean;
+  /** Markierte Leads außerhalb dieses „Heute“ (Reiter „Markiert“). */
+  markiertAusserhalb: MarkiertAusserhalb[];
   today: string;
   nowMs: number;
   wer: NachfassWer;
@@ -81,7 +115,8 @@ export type NachfassenDaten = {
 const SETTING_COLS =
   "id, lead_name, company, status, show_status, appointment_at, cancelled_at, cancel_outlook, " +
   "no_show_resolution, revived_at, follow_up_due, follow_up_last_contacted_at, created_at, " +
-  "assigned_user_id, created_by_user_id, conducted_by_user_id, phone, source_contact_id, source_phone_lead_id";
+  "assigned_user_id, created_by_user_id, conducted_by_user_id, phone, source_contact_id, source_phone_lead_id, " +
+  "revived_from_setting_call_id, revived_from_closing_call_id";
 
 const CLOSING_COLS =
   "id, lead_name, company, status, show_status, call_at, cancelled_at, cancel_outlook, " +
@@ -109,6 +144,8 @@ type TerminRow = {
   phone?: string | null;
   source_contact_id?: string | null;
   source_phone_lead_id?: string | null;
+  revived_from_setting_call_id?: string | null;
+  revived_from_closing_call_id?: string | null;
   setting_call_id?: string | null;
 };
 
@@ -300,7 +337,16 @@ async function ladeIntern(access: AccessContext, wer: NachfassWer, schlank = fal
   const idByName = new Map(members.map((m) => [m.username, m.user_id]));
   const eintraege: NachfassAnzeige[] = [];
   /** Woher ein Termin kommt — für die Kontaktwege (Punkt 3). */
-  const quellen = new Map<string, { settingId: string | null; contactId: string | null; phoneLeadId: string | null }>();
+  const quellen = new Map<
+    string,
+    {
+      settingId: string | null;
+      contactId: string | null;
+      phoneLeadId: string | null;
+      /** Aus der Ablage neu angesetzt: der alte Vorgang (für die Markierungs-Kette). */
+      vorgaenger: string[];
+    }
+  >();
 
   // ── Termine ─────────────────────────────────────────────────
   const terminRows: { art: NachfassArt; r: TerminRow }[] = [
@@ -348,6 +394,10 @@ async function ladeIntern(access: AccessContext, wer: NachfassWer, schlank = fal
       settingId: art === "setting" ? r.id : r.setting_call_id ?? null,
       contactId: r.source_contact_id ?? null,
       phoneLeadId: r.source_phone_lead_id ?? null,
+      vorgaenger: [
+        ...(r.revived_from_setting_call_id ? [`setting:${r.revived_from_setting_call_id}`] : []),
+        ...(r.revived_from_closing_call_id ? [`closing:${r.revived_from_closing_call_id}`] : []),
+      ],
     });
     const ergebnisFehlt =
       heuteVorbei ||
@@ -403,6 +453,7 @@ async function ladeIntern(access: AccessContext, wer: NachfassWer, schlank = fal
             ? "abgesagt"
             : ZUSTAND_KONTEXT[zustand] ?? null,
       ton: ergebnisFehlt ? "neutral" : zustand === "no_show" ? "rot" : closingNachfassen ? "blau" : "neutral",
+      markierungen: KEINE_MARKIERUNG,
     });
   }
 
@@ -447,6 +498,7 @@ async function ladeIntern(access: AccessContext, wer: NachfassWer, schlank = fal
       typ: "Rückruf",
       stand: null,
       ton: "blau",
+      markierungen: KEINE_MARKIERUNG,
     });
   }
 
@@ -497,6 +549,7 @@ async function ladeIntern(access: AccessContext, wer: NachfassWer, schlank = fal
       typ: "Wiedervorlage",
       stand: RECYCLE_KONTEXT[t.origin] ?? null,
       ton: "neutral",
+      markierungen: KEINE_MARKIERUNG,
     });
   }
 
@@ -582,6 +635,64 @@ async function ladeIntern(access: AccessContext, wer: NachfassWer, schlank = fal
     }
   }
 
+  // ── Markierungen (14.12., Migration 0055) ───────────────────
+  // Nur auf der Seite, nicht für Badge und Dashboard: Sie ändern dort nichts.
+  let markierungVerfuegbar = true;
+  let markiertAusserhalb: MarkiertAusserhalb[] = [];
+  if (!schlank) {
+    const markRows = await fetchAllRows<MarkierungRow>((f, t) =>
+      supabase.from("lead_markierungen").select(MARKIERUNG_COLS).order("id").range(f, t),
+    ).catch((err) => {
+      console.error("[nachfassen] Markierungen:", err instanceof Error ? err.message : err);
+      markierungVerfuegbar = false;
+      return [] as MarkierungRow[];
+    });
+    const byKey = nachKey(markRows);
+    const ich = access.user.id;
+    // Die Kette je Eintrag: er selbst, dann die Vorgänger desselben Leads.
+    const erfasst = new Set<string>();
+    for (const e of eintraege) {
+      const q = quellen.get(e.key);
+      const kette = [
+        e.key,
+        ...(q && e.art === "closing" && q.settingId ? [`setting:${q.settingId}`] : []),
+        ...(q?.vorgaenger ?? []),
+        ...(q?.phoneLeadId ? [`phone_lead:${q.phoneLeadId}`] : []),
+        ...(q?.contactId ? [`contact:${q.contactId}`] : []),
+      ];
+      for (const k of kette) erfasst.add(k);
+      if (byKey.size) e.markierungen = markierungenFuer(kette, byKey, ich, nameById);
+    }
+
+    // Markiert, aber nicht in diesem „Heute“: mit demselben Grund wie die Suche.
+    const aussen = ausserhalbKeys(byKey, erfasst, ich, alle ? null : scopeUser);
+    if (aussen.length) {
+      const ids = idsNachArt(aussen);
+      const [s, c, l, k] = await Promise.all([
+        stueckweise<BegruendungTerminRow>(ids.setting, (teil) =>
+          supabase.from("setting_calls").select(BEGRUENDUNG_SETTING_COLS).eq("workspace_id", ws).in("id", teil),
+        ).catch(() => [] as BegruendungTerminRow[]),
+        stueckweise<BegruendungTerminRow>(ids.closing, (teil) =>
+          supabase.from("closing_calls").select(BEGRUENDUNG_CLOSING_COLS).eq("workspace_id", ws).in("id", teil),
+        ).catch(() => [] as BegruendungTerminRow[]),
+        stueckweise<BegruendungLeadRow>(ids.phone_lead, (teil) =>
+          supabase.from("phone_leads").select(BEGRUENDUNG_LEAD_COLS).eq("workspace_id", ws).in("id", teil),
+        ).catch(() => [] as BegruendungLeadRow[]),
+        stueckweise<BegruendungKontaktRow>(ids.contact, (teil) =>
+          supabase.from("contacts").select(BEGRUENDUNG_KONTAKT_COLS).eq("workspace_id", ws).in("id", teil),
+        ).catch(() => [] as BegruendungKontaktRow[]),
+      ]);
+      const begruendet = await begruende(
+        { supabase, ws, ich: scopeUser, today, nowMs, members },
+        { settings: s, closings: c, leads: l, kontakte: k },
+      ).catch(() => ({ treffer: [] as NachfassSuchTreffer[], failed: true }));
+      markiertAusserhalb = begruendet.treffer.map((t) => ({
+        ...t,
+        markierungen: markierungenFuer([t.key], byKey, ich, nameById),
+      }));
+    }
+  }
+
   // ── Protokoll ───────────────────────────────────────────────
   // Schlank: nur für Einträge, deren Gruppe davon abhängt — ein Altfall ist
   // keiner mehr, sobald es einen Eintrag gibt. Alle anderen gruppiert das
@@ -629,6 +740,8 @@ async function ladeIntern(access: AccessContext, wer: NachfassWer, schlank = fal
     protokollVerfuegbar: protokoll.available,
     vollstaendig,
     recyclingVerfuegbar: recycle.available,
+    markierungVerfuegbar,
+    markiertAusserhalb,
     today,
     nowMs,
     wer: alle ? "alle" : "mein",

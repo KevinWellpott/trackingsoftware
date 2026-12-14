@@ -15,8 +15,10 @@ import {
   ART_LABEL,
   FILTER_ART,
   FILTER_KONTAKT,
+  FILTER_MARKIERUNG,
   FILTER_STAND,
   KONTAKT_LABEL,
+  MARKIERUNG_LABEL,
   OHNE_PERSON,
   STAND_LABEL,
   aktiveAnzahl,
@@ -75,6 +77,10 @@ type Props<T extends FilterbarerEintrag & { personName: string | null }> = {
   /** Treffer nach dem Filter, für „12 von 40“. */
   treffer: number;
   wiedervorlage: boolean;
+  /** Reiter „Markiert“: alle Arten wählbar. */
+  markiert?: boolean;
+  /** Markierungen geladen? Sonst keine Markierungs-Achse. */
+  markierungVerfuegbar?: boolean;
   /** „Ganze Organisation“: Personen-Achse sichtbar. */
   alle: boolean;
   /** Während der Suche gilt der Filter nicht — die Leiste sagt das. */
@@ -88,6 +94,8 @@ export function NachfassFilterLeiste<T extends FilterbarerEintrag & { personName
   onReset,
   treffer,
   wiedervorlage,
+  markiert = false,
+  markierungVerfuegbar = true,
   alle,
   suchAktiv,
 }: Props<T>) {
@@ -97,7 +105,7 @@ export function NachfassFilterLeiste<T extends FilterbarerEintrag & { personName
 
   const zahlen = useMemo(() => {
     const out = {} as Record<FilterAchse, Map<string, number>>;
-    for (const a of ["art", "stand", "kontakt", "person", "grund"] as FilterAchse[]) {
+    for (const a of ["art", "stand", "kontakt", "person", "grund", "markierung"] as FilterAchse[]) {
       out[a] = optionsZahlen(basis, auswahl, a);
     }
     return out;
@@ -127,7 +135,7 @@ export function NachfassFilterLeiste<T extends FilterbarerEintrag & { personName
     {
       achse: "art",
       label: "Art",
-      optionen: FILTER_ART.filter((a) => (wiedervorlage ? a !== "rueckruf" : a !== "lead")).map((a) => ({
+      optionen: FILTER_ART.filter((a) => markiert || (wiedervorlage ? a !== "rueckruf" : a !== "lead")).map((a) => ({
         wert: a,
         label: ART_LABEL[a],
       })),
@@ -137,6 +145,15 @@ export function NachfassFilterLeiste<T extends FilterbarerEintrag & { personName
       : []),
     ...(wiedervorlage && gruende.length > 0 ? [{ achse: "grund" as const, label: "Grund", optionen: gruende }] : []),
     { achse: "kontakt", label: "Kontakt", optionen: FILTER_KONTAKT.map((k) => ({ wert: k, label: KONTAKT_LABEL[k] })) },
+    ...(markierungVerfuegbar
+      ? [
+          {
+            achse: "markierung" as const,
+            label: "Markierung",
+            optionen: FILTER_MARKIERUNG.map((m) => ({ wert: m, label: MARKIERUNG_LABEL[m] })),
+          },
+        ]
+      : []),
     ...(alle && personen.length > 0 ? [{ achse: "person" as const, label: "Zuständig", optionen: personen }] : []),
   ];
 

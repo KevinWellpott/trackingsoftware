@@ -62,18 +62,27 @@ export const GRUPPEN_LABEL: Record<NachfassGruppe, string> = {
  * und nicht im Badge — sonst machte die Welle im Dezember/Januar
  * (Hunderte bis über tausend Leads) aus dem Eingang eine Recycling-Liste.
  */
-export type NachfassReiter = "faellig" | "demnaechst" | "wartet" | "aufraeumen" | "wiedervorlage";
+export type NachfassReiter = "faellig" | "demnaechst" | "wartet" | "aufraeumen" | "wiedervorlage" | "markiert";
 
+/**
+ * „Markiert“ (14.12.2026) ist ein Querschnitt: alle Gruppen, aber nur
+ * markierte Einträge (src/lib/markierung.ts). Die Einschränkung auf
+ * „markiert“ macht die Seite — die Gruppen selbst ändern sich nicht, und
+ * Badge und Kopfzahlen zählen unverändert.
+ */
 export const REITER_GRUPPEN: Record<NachfassReiter, readonly NachfassGruppe[]> = {
   faellig: ["ergebnis_fehlt", "ueberfaellig", "heute"],
   demnaechst: ["demnaechst"],
   wartet: ["wartet"],
   aufraeumen: ["aufraeumen"],
   wiedervorlage: ["wiedervorlage"],
+  markiert: GRUPPEN_REIHENFOLGE,
 };
 
 export function parseReiter(raw: string | null | undefined): NachfassReiter {
-  return raw === "demnaechst" || raw === "wartet" || raw === "aufraeumen" || raw === "wiedervorlage" ? raw : "faellig";
+  return raw === "demnaechst" || raw === "wartet" || raw === "aufraeumen" || raw === "wiedervorlage" || raw === "markiert"
+    ? raw
+    : "faellig";
 }
 
 /**

@@ -403,6 +403,38 @@ SQL-Nachbau der Abschlussrate: `count(*) filter (where status='gewonnen') ÷ cou
 Migration 0053 ist am 3. Dezember 2026 eingespielt und damit eingefroren; fehlt sie auf einer
 Datenbank, meldet der Knopf „Migration 0053 fehlt" statt zu schreiben. Die nächste Schema-Änderung braucht **0054**.
 
+### 0.9 Markierungen in „Heute" (Migration 0055, 14. Dezember 2026, NICHT eingespielt)
+
+> **0054 ist auf Branch `feat/funnel-eingang` vergeben** (noch nicht in main), deshalb 0055.
+> Die nächste Schema-Änderung braucht **0056**.
+
+Neue Tabelle **`lead_markierungen`**: eine Zeile je Markierung, genau ein Bezug
+(`setting_call_id` | `closing_call_id` | `contact_id` | `phone_lead_id`, echte FKs mit
+`on delete cascade`, Muster `nachfass_kontakte`/0049, kein `workspace_id`). Felder: `label`
+(fest: `in_absprache` „In Absprache" · `wichtig` „Wichtig" · `wartet` „Wartet auf
+Rückmeldung" · `angebot` „Angebot raus"), `notiz` (≤ 280 Zeichen), `sichtbarkeit`
+(`privat` | `organisation`), `created_by_user_id`, `updated_by_user_id`, `updated_at`.
+Generierte Spalte `bezug` = die gesetzte ID; daran hängen zwei Eindeutigkeiten: höchstens
+**eine** Organisations-Markierung je Vorgang und **eine** private je Vorgang und Person.
+
+- **RLS:** private Zeilen sieht, ändert und löscht nur, wer sie angelegt hat; Organisations-Zeilen
+  jedes Mitglied, das den Eltern-Vorgang sieht. Bezug-Spalten sind nach dem Anlegen nicht
+  änderbar (Spalten-Grant). Geschrieben wird ohne Service-Schlüssel
+  (`src/app/actions/markierung.ts`).
+- **Reine Information:** Keine Fälligkeit, keine Gruppe, kein Badge, keine Kennzahl hängt daran.
+  Badge und Dashboard (`ladeNachfassenSchlank`) laden die Tabelle nicht.
+- **Die Markierung folgt dem Lead:** Die Seite zeigt je Eintrag die nächstgelegene Markierung
+  der Kette *Vorgang → (Closing:) Erstgespräch → neu angesetzt aus → Telefon-Lead /
+  LinkedIn-Kontakt* (`markierungenFuer`, `src/lib/markierung.ts`). Gespeichert bleibt sie an
+  dem Vorgang, an dem sie gesetzt wurde; für Auswertungen also immer über alle vier FKs
+  lesen.
+- **Oberfläche:** Markier-Spalte (Fähnchen, Taste M) in jeder Zeile, Chips neben dem Namen,
+  Reiter „Markiert" (alle Gruppen, nur markierte Einträge) plus „Markiert, nicht in Heute"
+  mit demselben Grund wie die Suche (Begründung jetzt in `src/lib/nachfassBegruendung.ts`),
+  Filterachse „Markierung" (`?markierung=`).
+- **Einspielen VOR dem Deploy.** Fehlt die Tabelle, zeigt „Heute" einen Hinweis, blendet
+  Spalte und Reiter aus und läuft sonst unverändert.
+
 ## 1. Was die App trackt (Lifecycle)
 
 Vertriebs-Funnel eines Teams, zwei Akquise-Kanäle, die in einen gemeinsamen Termin-Funnel münden:

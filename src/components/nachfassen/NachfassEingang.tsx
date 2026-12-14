@@ -50,7 +50,9 @@ import {
   type NachfassGruppe,
   type NachfassReiter,
 } from "@/lib/nachfassRegel";
-import type { NachfassAnzeige, NachfassWer } from "@/lib/nachfassenData";
+import type { MarkiertAusserhalb, NachfassAnzeige, NachfassWer } from "@/lib/nachfassenData";
+import { istMarkiert, labelsVon } from "@/lib/markierung";
+import { MarkierChips, MarkierKnopf } from "@/components/nachfassen/Markierung";
 import {
   LEERER_FILTER,
   filterInUrl,
@@ -67,6 +69,10 @@ type Props = {
   heuteErledigt: number;
   protokollVerfuegbar: boolean;
   recyclingVerfuegbar: boolean;
+  /** Markierungen geladen (Migration 0055 da)? Sonst keine Markier-Spalte. */
+  markierungVerfuegbar: boolean;
+  /** Markierte Leads, die gerade nicht in diesem „Heute“ stehen. */
+  markiertAusserhalb: MarkiertAusserhalb[];
   vollstaendig: boolean;
   today: string;
   nowMs: number;
@@ -390,8 +396,11 @@ function Zeile({
   onError,
   offen,
   onToggle,
+  markierbar,
 }: {
   e: NachfassAnzeige;
+  /** Markier-Spalte zeigen (Migration 0055 da). */
+  markierbar: boolean;
   today: string;
   nowMs: number;
   /** Organisations-Ansicht: Wer hat terminiert, wer hat geführt. */
@@ -442,7 +451,7 @@ function Zeile({
       data-nf-row=""
       data-dran={dran || undefined}
       style={{
-        gridTemplateColumns: onAuswahl ? "auto 14px minmax(0,1fr) auto" : "14px minmax(0,1fr) auto",
+        gridTemplateColumns: `${onAuswahl ? "auto " : ""}14px ${markierbar ? "26px " : ""}minmax(0,1fr) auto`,
         opacity: pending ? 0.5 : 1,
       }}
     >
@@ -457,6 +466,10 @@ function Zeile({
       {/* „Du bist dran": goldener Punkt mit Lichthof (`.dran-mark`, globals.css §6.9);
           sonst ein stiller Ring, damit die Namen fluchten. */}
       <span className="dran-mark" data-dran={dran ? "true" : undefined} aria-label={dran ? "Jetzt dran" : undefined} />
+      {/* Markier-Spalte (14.12.): Fähnchen, gefüllt in der Farbe der Markierung. */}
+      {markierbar && (
+        <MarkierKnopf art={e.art} id={e.id} name={e.name} markierungen={e.markierungen} onDone={(text) => onDone(null, text)} />
+      )}
       {/* Zwei Zeilen (28.11.): oben Name und Status-Badge, darunter Firma
           (gekürzt), Fälligkeit und Kontaktwege. */}
       <div className="nf-text">
@@ -485,6 +498,7 @@ function Zeile({
             <span>{e.typ}</span>
             {e.stand && <strong>{e.stand}</strong>}
           </span>
+          <MarkierChips markierungen={e.markierungen} />
         </div>
         {/* Meta-Zeile, aufklappbar (28.11.): jedes Stück bleibt am Stück, die
             Trenner setzt das CSS (.nf-meta). */}
@@ -812,6 +826,89 @@ function AusserhalbListe({
   );
 }
 
+// ── Reiter „Markiert“: markierte Leads außerhalb von „Heute“ ─────────────
+
+/**
+ * Eine Markierung bleibt, bis jemand sie entfernt — auch wenn der Lead
+ * gerade nicht in „Heute“ steht (Termin steht, tot, beim Kollegen …). Hier
+ * stehen diese Leads mit demselben Grund wie in der Suche
+ * (src/lib/nachfassBegruendung.ts), damit keine Markierung unsichtbar wird.
+ */
+function MarkiertAusserhalbListe({
+  liste,
+  markierbar,
+  onDone,
+}: {
+  liste: MarkiertAusserhalb[];
+  markierbar: boolean;
+  onDone: (text: string) => void;
+}) {
+  if (liste.length === 0) return null;
+  return (
+    <section className="card nf-gruppe" style={{ overflow: "hidden" }} aria-label="Markiert, nicht in Heute">
+      <div className="nf-grp">
+        Markiert, nicht in „Heute“
+        <span>{liste.length}</span>
+        <span style={{ marginLeft: "auto", display: "inline-flex" }}>
+          <InfoPopover label="Warum stehen sie hier?" width={340}>
+            Diese Leads sind markiert, brauchen aber gerade keinen nächsten Kontakt — zum Beispiel weil ein Termin
+            steht oder sie bei einer anderen Person liegen. Die Markierung bleibt, bis jemand sie entfernt. Hier wirkt
+            nur der Filter „Markierung“.
+          </InfoPopover>
+        </span>
+      </div>
+      {liste.map((t) => (
+        <div
+          key={t.key}
+          className="nachfass-zeile nf-suche-zeile"
+          style={{ gridTemplateColumns: markierbar ? "26px minmax(0,1fr) auto" : "minmax(0,1fr) auto" }}
+        >
+          {markierbar && <MarkierKnopf art={t.art} id={t.id} name={t.name} markierungen={t.markierungen} onDone={onDone} />}
+          <div className="nf-text">
+            <div className="nf-kopf">
+              {t.href ? (
+                <Link href={t.href} className="nf-name">
+                  {t.name}
+                </Link>
+              ) : (
+                <span className="nf-name">{t.name}</span>
+              )}
+              <span className="nf-badge" data-ton={t.beiKollege ? "blau" : "neutral"}>
+                <span>{t.typ}</span>
+                <strong>{t.stand}</strong>
+              </span>
+              <MarkierChips markierungen={t.markierungen} />
+            </div>
+            {(t.personName || (t.firma && t.firma.trim().toLowerCase() !== t.name.trim().toLowerCase())) && (
+              <div className="nf-meta" style={{ paddingLeft: 0 }}>
+                {t.firma && t.firma.trim().toLowerCase() !== t.name.trim().toLowerCase() && (
+                  <span className="nf-firma" title={t.firma}>
+                    {t.firma}
+                  </span>
+                )}
+                {t.personName && (
+                  <span className="nf-rolle">
+                    bei <strong>{t.personName}</strong>
+                  </span>
+                )}
+              </div>
+            )}
+            <div className="nf-suche-grund">{t.grund}</div>
+          </div>
+          <div className="nf-ra">
+            {t.href && (
+              <Link href={t.href} className="ui-btn" data-variant="secondary" data-size="sm">
+                Öffnen
+              </Link>
+            )}
+            <LeadDossierLink kind={t.art} id={t.id} iconOnly />
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 // ── Seite ─────────────────────────────────────────────────────────────────
 
 export function NachfassEingang(props: Props) {
@@ -908,7 +1005,7 @@ export function NachfassEingang(props: Props) {
         return;
       }
       const key = ev.key.toLowerCase();
-      if (!["j", "k", "e", "t"].includes(key)) return;
+      if (!["j", "k", "e", "t", "m"].includes(key)) return;
       const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-nf-row]"));
       if (rows.length === 0) return;
       const cur = rows.findIndex((r) => r.dataset.selected === "true");
@@ -937,17 +1034,41 @@ export function NachfassEingang(props: Props) {
     return () => clearTimeout(t);
   }, [toast]);
 
+  const markiertReiter = props.reiter === "markiert";
   const wirksam = useMemo(
-    () => wirksamerFilter(filter, { wiedervorlage: props.reiter === "wiedervorlage", alle: props.wer === "alle" }),
+    () =>
+      wirksamerFilter(filter, {
+        wiedervorlage: props.reiter === "wiedervorlage",
+        alle: props.wer === "alle",
+        markiert: props.reiter === "markiert",
+      }),
     [filter, props.reiter, props.wer],
   );
-  const gefiltert = useMemo(() => filtere(eintraege, wirksam), [eintraege, wirksam]);
+  // „Markiert“ (14.12.): derselbe Eingang, nur die markierten Einträge — über
+  // alle Gruppen. Kopfzahlen, Badge und die anderen Reiter zählen unverändert.
+  const markierte = useMemo(() => eintraege.filter((e) => istMarkiert(e.markierungen)), [eintraege]);
+  const gefiltert = useMemo(
+    () => filtere(markiertReiter ? markierte : eintraege, wirksam),
+    [markiertReiter, markierte, eintraege, wirksam],
+  );
   const gruppen = useMemo(() => gruppiere(gefiltert, today, nowMs), [gefiltert, today, nowMs]);
   const alleGruppen = useMemo(() => gruppiere(eintraege, today, nowMs), [eintraege, today, nowMs]);
   // Grundlage der Zahlen an den Filter-Chips: der aktuelle Reiter, ungefiltert.
   const reiterBasis = useMemo(
-    () => REITER_GRUPPEN[props.reiter].flatMap((g) => alleGruppen.get(g) ?? []),
-    [alleGruppen, props.reiter],
+    () =>
+      markiertReiter
+        ? markierte
+        : REITER_GRUPPEN[props.reiter].flatMap((g) => alleGruppen.get(g) ?? []),
+    [alleGruppen, props.reiter, markiertReiter, markierte],
+  );
+  // Außerhalb von „Heute“ wirkt nur die Markierungs-Achse (die anderen Achsen
+  // lesen Felder, die es dort nicht gibt).
+  const ausserhalbSichtbar = useMemo(
+    () =>
+      props.markiertAusserhalb.filter(
+        (t) => filter.markierung.length === 0 || labelsVon(t.markierungen).some((l) => filter.markierung.includes(l)),
+      ),
+    [props.markiertAusserhalb, filter.markierung],
   );
   const reiterTreffer = REITER_GRUPPEN[props.reiter].reduce((n, g) => n + (gruppen.get(g)?.length ?? 0), 0);
   const filterAktiv = !istLeer(wirksam);
@@ -957,6 +1078,7 @@ export function NachfassEingang(props: Props) {
     "kontakt",
     ...(props.reiter === "wiedervorlage" ? (["grund"] as const) : (["stand"] as const)),
     ...(props.wer === "alle" ? (["person"] as const) : []),
+    ...(props.markierungVerfuegbar ? (["markierung"] as const) : []),
   ];
   const filterAendern = (next: NachfassFilterAuswahl) => {
     const neu = { ...filter };
@@ -1003,14 +1125,20 @@ export function NachfassEingang(props: Props) {
   // Je Reiter mit dem Filter, wie er DORT wirkt (der Stand gilt in der
   // Wiedervorlage nicht, der Grund nur dort).
   const filterFuer = (r: NachfassReiter) =>
-    wirksamerFilter(filter, { wiedervorlage: r === "wiedervorlage", alle: props.wer === "alle" });
+    wirksamerFilter(filter, { wiedervorlage: r === "wiedervorlage", alle: props.wer === "alle", markiert: r === "markiert" });
   const zahlIn = (r: NachfassReiter) =>
-    filtere(
-      REITER_GRUPPEN[r].flatMap((g) => alleGruppen.get(g) ?? []),
-      filterFuer(r),
-    ).length;
+    r === "markiert"
+      ? filtere(markierte, filterFuer(r)).length + ausserhalbSichtbar.length
+      : filtere(
+          REITER_GRUPPEN[r].flatMap((g) => alleGruppen.get(g) ?? []),
+          filterFuer(r),
+        ).length;
   const reiterOptionen: { value: NachfassReiter; label: string }[] = [
     { value: "faellig", label: `Fällig ${zahlIn("faellig")}` },
+    // Querschnitt über alle Gruppen (14.12.): was gerade in Absprache ist usw.
+    ...(props.markierungVerfuegbar || markiertReiter
+      ? [{ value: "markiert" as const, label: `Markiert ${zahlIn("markiert")}` }]
+      : []),
     { value: "demnaechst", label: `Demnächst ${zahlIn("demnaechst")}` },
     { value: "wartet", label: istLeer(filterFuer("wartet")) ? "Wartet" : `Wartet ${zahlIn("wartet")}` },
     ...(aufraeumenAnzahl > 0 || props.reiter === "aufraeumen"
@@ -1113,6 +1241,12 @@ export function NachfassEingang(props: Props) {
           laden.
         </div>
       )}
+      {!props.markierungVerfuegbar && (
+        <div className="card" style={{ padding: "var(--sp-6)", color: "var(--warning-fg)", fontSize: "var(--fs-sm)" }}>
+          Die Markierungen fehlen noch in der Datenbank (Migration 0055) oder konnten nicht geladen werden. „Heute“
+          funktioniert sonst wie gewohnt.
+        </div>
+      )}
       {!props.recyclingVerfuegbar && props.reiter === "wiedervorlage" && (
         <div className="card" style={{ padding: "var(--sp-6)", color: "var(--warning-fg)", fontSize: "var(--fs-sm)" }}>
           Die Wiedervorlagen konnten nicht geladen werden — sie fehlen in dieser Liste.
@@ -1188,6 +1322,8 @@ export function NachfassEingang(props: Props) {
         onReset={() => setFilter(LEERER_FILTER)}
         treffer={reiterTreffer}
         wiedervorlage={props.reiter === "wiedervorlage"}
+        markiert={markiertReiter}
+        markierungVerfuegbar={props.markierungVerfuegbar}
         alle={props.wer === "alle"}
         suchAktiv={suchAktiv}
       />
@@ -1298,6 +1434,7 @@ export function NachfassEingang(props: Props) {
                 }
                 onDone={done}
                 onError={(text) => setToast({ text, undo: null, fehler: true })}
+                markierbar={props.markierungVerfuegbar}
               />
             ))}
             {voll.length > liste.length && (
@@ -1326,6 +1463,11 @@ export function NachfassEingang(props: Props) {
           <span>
             <kbd>T</kbd> Termin
           </span>
+          {props.markierungVerfuegbar && (
+            <span>
+              <kbd>M</kbd> Markieren
+            </span>
+          )}
           <span>
             <kbd>/</kbd> Suchen
           </span>
@@ -1335,6 +1477,14 @@ export function NachfassEingang(props: Props) {
             </InfoPopover>
           </span>
         </div>
+      )}
+
+      {markiertReiter && !suchAktiv && (
+        <MarkiertAusserhalbListe
+          liste={ausserhalbSichtbar}
+          markierbar={props.markierungVerfuegbar}
+          onDone={(text) => done(null, text)}
+        />
       )}
 
       {suchAktiv && (
@@ -1359,7 +1509,9 @@ export function NachfassEingang(props: Props) {
           </div>
         )}
 
-      {!suchAktiv && sichtbareGruppen.every((g) => (anzeigeGruppen.get(g) ?? []).length === 0) && (
+      {!suchAktiv &&
+        sichtbareGruppen.every((g) => (anzeigeGruppen.get(g) ?? []).length === 0) &&
+        !(markiertReiter && ausserhalbSichtbar.length > 0) && (
         <div className="card" style={{ padding: "var(--sp-11) var(--sp-7)", textAlign: "center", color: "var(--text-secondary)" }}>
           {filterAktiv ? (
             <span style={{ display: "inline-flex", flexWrap: "wrap", gap: "var(--sp-4)", alignItems: "center", justifyContent: "center" }}>
@@ -1368,7 +1520,9 @@ export function NachfassEingang(props: Props) {
                 Filter zurücksetzen
               </Button>
             </span>
-          ) : props.reiter === "faellig"
+          ) : markiertReiter
+            ? "Noch nichts markiert. Markiere einen Lead über das Fähnchen vor dem Namen (oder Taste M) — zum Beispiel „In Absprache“."
+            : props.reiter === "faellig"
             ? "Nichts fällig. Wer offen ist, steht mit seinem nächsten Kontakt unter „Demnächst“ oder „Wartet“."
             : props.reiter === "wiedervorlage"
               ? "Keine Wiedervorlage fällig."

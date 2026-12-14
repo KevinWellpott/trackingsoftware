@@ -7,6 +7,8 @@
 //   Kontakt  Noch keiner · Zuletzt nicht erreicht · Zuletzt erreicht · Aufgeben vorgeschlagen
 //   Person   nur in „Ganze Organisation“
 //   Grund    nur in der Wiedervorlage (Recycling-Grund)
+//   Markierung  In Absprache · Wichtig · Wartet · Angebot raus (14.12., eigene
+//            oder der Organisation — src/lib/markierung.ts)
 //
 // Innerhalb einer Achse gilt ODER (No-Show ODER Nachfassen), zwischen den
 // Achsen UND (Closing UND No-Show). Eine leere Achse filtert nichts.
@@ -20,6 +22,7 @@
 import { AUFGEBEN_AB_VERSUCHEN, versucheInFolge, type NachfassEintrag } from "@/lib/nachfassRegel";
 import { RECYCLE_REASON_LABELS } from "@/lib/recycleCadence";
 import type { TerminZustand } from "@/lib/dranRegel";
+import { MARKIER_LABELS, MARKIER_LABEL_KURZ, labelsVon, type LeadMarkierungen, type MarkierLabel } from "@/lib/markierung";
 
 export const FILTER_ART = ["setting", "closing", "rueckruf", "lead"] as const;
 export type FilterArt = (typeof FILTER_ART)[number];
@@ -53,6 +56,9 @@ export const KONTAKT_LABEL: Record<FilterKontakt, string> = {
   aufgeben: `${AUFGEBEN_AB_VERSUCHEN}+ Versuche`,
 };
 
+export const FILTER_MARKIERUNG = MARKIER_LABELS;
+export const MARKIERUNG_LABEL: Record<MarkierLabel, string> = MARKIER_LABEL_KURZ;
+
 /** Schlüssel für „keine zuständige Person“ in der Personen-Achse. */
 export const OHNE_PERSON = "ohne";
 
@@ -62,9 +68,10 @@ export type NachfassFilterAuswahl = {
   kontakt: FilterKontakt[];
   person: string[];
   grund: string[];
+  markierung: MarkierLabel[];
 };
 
-export const LEERER_FILTER: NachfassFilterAuswahl = { art: [], stand: [], kontakt: [], person: [], grund: [] };
+export const LEERER_FILTER: NachfassFilterAuswahl = { art: [], stand: [], kontakt: [], person: [], grund: [], markierung: [] };
 
 export type FilterAchse = keyof NachfassFilterAuswahl;
 
@@ -75,6 +82,7 @@ export const FILTER_PARAM: Record<FilterAchse, string> = {
   kontakt: "kontakt",
   person: "person",
   grund: "grund",
+  markierung: "markierung",
 };
 
 /** Was der Filter von einem Eintrag lesen muss — `NachfassAnzeige` erfüllt das. */
@@ -84,6 +92,8 @@ export type FilterbarerEintrag = NachfassEintrag & {
   abgesagt: boolean;
   personId: string | null;
   recycle: { reason: string | null } | null;
+  /** Fehlt bei Einträgen ohne geladene Markierungen — dann „nicht markiert“. */
+  markierungen?: LeadMarkierungen | null;
 };
 
 // ── Lesarten eines Eintrags ───────────────────────────────────────────────
@@ -158,6 +168,8 @@ function passtAchse(e: FilterbarerEintrag, achse: FilterAchse, werte: readonly s
       const g = grundVon(e);
       return g !== null && werte.includes(g);
     }
+    case "markierung":
+      return labelsVon(e.markierungen).some((l) => werte.includes(l));
   }
 }
 
@@ -208,6 +220,9 @@ export function optionsZahlen<T extends FilterbarerEintrag>(
         if (g) plus(g);
         break;
       }
+      case "markierung":
+        for (const l of labelsVon(e.markierungen)) plus(l);
+        break;
     }
   }
   return out;
@@ -259,6 +274,7 @@ export function parseFilterAuswahl(sp: Record<string, string | string[] | undefi
     kontakt: nur(liste(sp.kontakt), FILTER_KONTAKT),
     person: liste(sp.person).filter((p) => p === OHNE_PERSON || UUID.test(p)),
     grund: liste(sp.grund).filter((g) => GRUND.test(g)),
+    markierung: nur(liste(sp.markierung), FILTER_MARKIERUNG),
   };
 }
 
@@ -282,14 +298,16 @@ export function filterInUrl(url: URL, f: NachfassFilterAuswahl): void {
  */
 export function wirksamerFilter(
   f: NachfassFilterAuswahl,
-  ansicht: { wiedervorlage: boolean; alle: boolean },
+  ansicht: { wiedervorlage: boolean; alle: boolean; markiert?: boolean },
 ): NachfassFilterAuswahl {
   return {
-    // Rückrufe gibt es nur außerhalb der Wiedervorlage, Leads nur in ihr.
-    art: f.art.filter((a) => (ansicht.wiedervorlage ? a !== "rueckruf" : a !== "lead")),
+    // Rückrufe gibt es nur außerhalb der Wiedervorlage, Leads nur in ihr —
+    // „Markiert“ zeigt alle Gruppen, dort gilt jede Art.
+    art: ansicht.markiert ? f.art : f.art.filter((a) => (ansicht.wiedervorlage ? a !== "rueckruf" : a !== "lead")),
     stand: ansicht.wiedervorlage ? [] : f.stand,
     kontakt: f.kontakt,
     person: ansicht.alle ? f.person : [],
     grund: ansicht.wiedervorlage ? f.grund : [],
+    markierung: f.markierung,
   };
 }
