@@ -1,6 +1,9 @@
 import { createUserForm, listMitglieder, listUsers } from "@/app/actions/workspace";
 import { MitgliederVerwaltung } from "@/components/settings/MitgliederVerwaltung";
 import { EigenesKonto } from "@/components/settings/EigenesKonto";
+import { TelefonSchalterKarte } from "@/components/settings/TelefonSchalterKarte";
+import { loadTelefonSchalter } from "@/lib/telefonSchalter";
+import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { FormSelect } from "@/components/ui/Select";
@@ -23,7 +26,7 @@ import {
   SECTION_HEAD,
   SECTION_TITLE,
 } from "@/components/settings/settingsStyles";
-import { Plus, Shield, SunMoon, Target, UserCheck, Users } from "lucide-react";
+import { Phone, Plus, Shield, SunMoon, Target, UserCheck, Users } from "lucide-react";
 import { cookies } from "next/headers";
 import { AppearanceControls } from "@/components/ui/Appearance";
 import { MATERIAL_COOKIE, THEME_COOKIE, parseMaterialPref, parseThemePref } from "@/lib/appearance";
@@ -75,11 +78,13 @@ export default async function SettingsPage({
   // konfiguriert" — deshalb zeigt die Seite in dem Fall einen Hinweis statt
   // einer Karte voller Defaults, deren Speichern-Knöpfe nur Fehler produzieren
   // würden. Die drei Abfragen sind voneinander unabhängig und laufen parallel.
-  const [{ users }, { mitglieder }, targets, pipeline] = await Promise.all([
+  const [{ users }, { mitglieder }, targets, pipeline, telefonSchalter] = await Promise.all([
     isOwner ? listUsers(access.workspace_id) : Promise.resolve({ users: [] }),
     isOwner ? listMitglieder() : Promise.resolve({ mitglieder: [] }),
     isOwner ? getTargets() : Promise.resolve([]),
     canManageOrgSettings ? getPipelineSettings() : Promise.resolve(null),
+    // Immer die ANGEMELDETE Person, auch in fremder Datensicht.
+    createClient().then((sb) => loadTelefonSchalter(sb, access.user.id)),
   ]);
 
   return (
@@ -112,6 +117,18 @@ export default async function SettingsPage({
           username={access.username}
           rolle={isOwner ? "Owner" : "Mitglied"}
           organisation={access.workspaces.name}
+        />
+      </div>
+
+      {/* ── Telefon ── je Person: Rückruf und Gatekeeper im Call-Modus (0056) */}
+      <div className="card" style={{ overflow: "hidden" }}>
+        <div style={SECTION_HEAD}>
+          <Phone size={16} color="var(--text-muted)" />
+          <span style={SECTION_TITLE}>Telefon</span>
+        </div>
+        <TelefonSchalterKarte
+          start={{ rueckruf: telefonSchalter.rueckruf, gatekeeper: telefonSchalter.gatekeeper }}
+          verfuegbar={telefonSchalter.verfuegbar}
         />
       </div>
 

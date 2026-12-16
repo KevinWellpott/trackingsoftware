@@ -126,13 +126,15 @@ describe("3 · Was aus der Ansicht verschwunden ist", () => {
     (m) => m[1],
   );
 
-  test("die Karte trägt KEINEN Selektor mehr (28.11.)", () => {
-    // „Gatekeeper/Entscheider erreicht?“ sind gefallen; „Termin“ und „Kein
-    // Termin“ setzen den Entscheider selbst (N5).
-    assert.deepEqual(selektoren, []);
+  test("die Karte trägt genau die zwei Selektoren — nur hinter dem Schalter (0056)", () => {
+    // Am 28.11. gefallen, seit dem 16.12. je Person wieder einschaltbar.
+    // Standard aus: „Termin“ und „Kein Termin“ setzen den Entscheider selbst (N5).
+    assert.deepEqual(selektoren, ["Gatekeeper erreicht?", "Entscheider erreicht?"]);
+    assert.match(RUNNER, /\{schalter\.gatekeeper && \(\s*<div className="cm-steps">/);
+    assert.match(RUNNER, /decider_reached: false, pitch_delivered: false/);
   });
 
-  test("und darunter die vier Ergebnis-Knöpfe — Rückruf ist entfallen", () => {
+  test("und darunter die vier Ergebnis-Knöpfe — Rückruf nur hinter dem Schalter", () => {
     // Vier seit der Vereinfachung, „Kein Termin" kam mit Migration 0043 dazu.
     const i = RUNNER.indexOf("Ergebnis des Anrufs");
     assert.ok(i > 0, "Die Ergebnis-Sektion fehlt");
@@ -141,8 +143,9 @@ describe("3 · Was aus der Ansicht verschwunden ist", () => {
     for (const label of ["Termin", "Nicht erreicht", "Tot", "Kein Termin"]) {
       assert.ok(sektion.includes("> " + label), `Ergebnis-Knopf fehlt: ${label}`);
     }
-    assert.ok(!sektion.includes("<PhoneForwarded size={15} /> Rückruf"), "der Rückruf-Knopf ist zurück");
-    assert.equal((sektion.match(/className="dialer-outcome"/g) ?? []).length, 4);
+    // Fünf Knöpfe im Code, der fünfte (Rückruf) nur mit eingeschaltetem Schalter.
+    assert.equal((sektion.match(/className="dialer-outcome"/g) ?? []).length, 5);
+    assert.match(sektion, /\{schalter\.rueckruf && \(\s*<button[\s\S]*?<PhoneForwarded size=\{15\} \/> Rückruf/);
   });
 
   test("das alte Feld-Raster bleibt gefallen", () => {

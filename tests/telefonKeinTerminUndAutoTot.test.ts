@@ -57,7 +57,8 @@ describe("„Kein Termin“ sortiert in eine eigene Liste", () => {
   test("der Knopf ruft die Action mit 'kein_termin', per Klick und Taste 4", () => {
     assert.match(RUNNER, /onClick=\{\(\) => applyOutcome\("kein_termin"\)\}/);
     // Seit dem 28.11. ohne Rückruf-Knopf: Kürzel in der Reihenfolge der Knöpfe.
-    assert.match(RUNNER, /const OUTCOME_KEYS = \{ termin: "1", nicht_erreicht: "2", dead: "3", kein_termin: "4" \} as const;/);
+    // Rückruf (Schalter je Person, 0056) bekommt die 5 und schiebt keine Taste.
+    assert.match(RUNNER, /const OUTCOME_KEYS = \{ termin: "1", nicht_erreicht: "2", dead: "3", kein_termin: "4", rueckruf: "5" \} as const;/);
   });
 });
 

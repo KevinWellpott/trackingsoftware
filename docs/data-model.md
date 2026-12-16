@@ -403,7 +403,7 @@ SQL-Nachbau der Abschlussrate: `count(*) filter (where status='gewonnen') ÷ cou
 Migration 0053 ist am 3. Dezember 2026 eingespielt und damit eingefroren; fehlt sie auf einer
 Datenbank, meldet der Knopf „Migration 0053 fehlt" statt zu schreiben. Die nächste Schema-Änderung braucht **0054**.
 
-### 0.9 Markierungen in „Heute" (Migration 0055, 14. Dezember 2026, NICHT eingespielt)
+### 0.9 Markierungen in „Heute" (Migration 0055, 14. Dezember 2026, eingespielt 14.12.)
 
 > **0054 ist auf Branch `feat/funnel-eingang` vergeben** (noch nicht in main), deshalb 0055.
 > Die nächste Schema-Änderung braucht **0056**.
@@ -434,6 +434,25 @@ Generierte Spalte `bezug` = die gesetzte ID; daran hängen zwei Eindeutigkeiten:
   Filterachse „Markierung" (`?markierung=`).
 - **Einspielen VOR dem Deploy.** Fehlt die Tabelle, zeigt „Heute" einen Hinweis, blendet
   Spalte und Reiter aus und läuft sonst unverändert.
+
+### 0.10 Telefon-Schalter je Person (Migration 0056, 16. Dezember 2026, NICHT eingespielt)
+
+Rückruf-Knopf und die Abfragen „Gatekeeper erreicht?“ / „Entscheider erreicht?“ (beide am
+28.11. aus dem Call-Modus gefallen, §0.5) sind je **Person** wieder einschaltbar:
+Einstellungen → Telefon, zwei Schalter, **jedes Mitglied für sich selbst**, Standard **aus**.
+
+- Speicherung: `profiles.dialer_rueckruf`, `profiles.dialer_gatekeeper` (boolean, not null,
+  default false). Geschrieben über `setTelefonSchalter` (`src/app/actions/telefonSchalter.ts`)
+  mit der ID aus der Sitzung, RLS `profiles_update_own`. Kein Service-Key.
+- Gelesen über `loadTelefonSchalter` (`src/lib/telefonSchalter.ts`) für die **angemeldete**
+  Person (`access.user.id`), nicht für die Datensicht. Fehlt 0056: „aus“, die Einstellungsseite
+  zeigt einen Hinweis, der Dialer läuft wie vorher.
+- Rückruf an: fünfter Ergebnis-Knopf „Rückruf“ (Taste **5**, die Tasten 1 bis 4 bleiben), Fach
+  „Rückruf vereinbaren“ wie vor dem 28.11. (`status='rueckruf'`, `callback_at`).
+- Gatekeeper an: beide Abfragen auf der Lead-Karte, Gatekeeper freiwillig; „Entscheider: Nein“
+  setzt `pitch_delivered=false` mit. Mit Schalter zählt „Entscheider erreicht“ wieder auch
+  Anwahlen ohne Termin/Kein Termin.
+- Einspielen: vor oder nach dem Deploy, ganze Datei, danach den Verifikationsblock.
 
 ## 1. Was die App trackt (Lifecycle)
 
@@ -1047,7 +1066,7 @@ Analyse**, „kassiert“ ist eine eigene Zahl und steht nur auf `/umsatz`.
 
 | Tabelle | Zweck |
 |---|---|
-| `profiles` | `user_id` ↔ `username` (Login + Owner-Matching). |
+| `profiles` | `user_id` ↔ `username` (Login + Owner-Matching). Seit 0056 `dialer_rueckruf`, `dialer_gatekeeper` (Telefon-Schalter je Person, §0.10). |
 | `workspaces` / `workspace_members` | Team + Mitgliedschaft (`role`, `data_scope`, Invite-Code). |
 | `performance_targets` | Ziele je User: `channel` (`linkedin`\|`telefon`) × `period` (`daily`\|`weekly`) × `metric` (`pitches`\|`calls`\|`appointments`). App-Defaults ohne Eintrag: LinkedIn 20/Tag, 100/Woche; Telefon 40/Tag, 200/Woche (`src/lib/targets.ts`). |
 | `followup_templates` | **Abgelöst und von der App nicht mehr gelesen — die Tabelle steht trotzdem noch da.** FU-Textvorlagen je User (`fu_number` 1–3). Migration 0034 hat die Zeilen nach `message_templates` (`linkedin_fu_1..3`) übernommen; die Vorrangkette ist seither `lists.fuN_text` > persönlich > Organisation > Auslieferungstext (`resolveTemplate`, §1). Seit dem Deploy liest **keine Zeile Anwendungscode** die Tabelle mehr: `src/app/actions/templates.ts` ist gelöscht, und mit dem Rückbau ist auch ihr Nachfolger `message_templates` ohne Leser (§ Kasten oben) — es gibt in der App überhaupt keine Nachrichtenvorlage mehr außer den FU-Texten an der LinkedIn-Liste. Angefasst wird sie nur noch von den Lifecycle-RPCs — Umzug und Löschvorschau stempeln bzw. zählen sie weiter, deshalb steht ihr Label in `COUNT_LABELS` (`src/lib/lifecycleLabels.ts`). Sie **bleibt trotzdem stehen** (Muster `call_assignees`): Ein `drop table` wäre gefahrlos möglich, braucht aber eine eigene Migration (**0042** aufwärts, §7) und bringt außer einem aufgeräumten Schema nichts ein. Für Auswertungen nicht mehr verwenden: Ihre Zeilen sind ein eingefrorener Stand von vor 0034.<br>**⚠ Offener Punkt (O2 in `ENTSCHEIDUNGEN.md`):** Die 0034 übernommenen persönlichen FU-Texte sind damit **über keine Oberfläche mehr erreichbar** — weder in der Quell- noch in der Zieltabelle. Im Ergebnis harmlos (die Listen-Texte sind der praktisch genutzte Weg und unberührt), aber es ist ein stiller Verlust: Der Nutzer sieht keinen Fehler, sondern einen anderen Text. Zu entscheiden ist, ob die persönliche Ebene eine kleine Oberfläche zurückbekommt oder als endgültig abgelöst gilt. |

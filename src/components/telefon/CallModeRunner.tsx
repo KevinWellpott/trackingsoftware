@@ -12,6 +12,7 @@ import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { berlinDateISO, berlinInputToIso, formatTermin, formatTerminParts, isoToBerlinInput } from "@/lib/apptTime";
 import { addDaysISO } from "@/lib/dates";
 import type { TelefonHeute } from "@/lib/telefonHeute";
+import { TELEFON_SCHALTER_AUS, type TelefonSchalter } from "@/lib/telefonSchalter";
 import type { PhoneLead, PhoneLeadStatus } from "@/lib/types";
 import {
   CalendarPlus,
@@ -86,9 +87,10 @@ const FILTERS: { value: StatusFilter; label: string }[] = [
  * Tastenkürzel der Ergebnis-Knöpfe. Ziffern statt Anfangsbuchstaben: `t` und
  * `n` lägen auf Deutsch doppelt. „Kein Termin" kam später und bekam die 5,
  * statt die vier bestehenden Kürzel umzunummerieren — die sitzen bei den
- * Settern in den Fingern.
+ * Settern in den Fingern. „Rückruf" (nur mit eingeschaltetem Schalter je
+ * Person, 0056) bekommt deshalb die 5 und schiebt keine bestehende Taste.
  */
-const OUTCOME_KEYS = { termin: "1", nicht_erreicht: "2", dead: "3", kein_termin: "4" } as const;
+const OUTCOME_KEYS = { termin: "1", nicht_erreicht: "2", dead: "3", kein_termin: "4", rueckruf: "5" } as const;
 
 /** T1: so lange wird ein Ergebnis zurückgehalten, bevor es gespeichert wird. */
 const UNDO_MS = 5000;
@@ -138,6 +140,39 @@ function StatusDot({ status, size = 6 }: { status: PhoneLeadStatus; size?: numbe
       title={STATUS_STYLE[status].label}
       style={{ width: size, height: size, borderRadius: "var(--r-full)", background: STATUS_STYLE[status].color, flexShrink: 0 }}
     />
+  );
+}
+
+/**
+ * Auswahl aus wenigen Werten (Chips) für die Abfragen Gatekeeper/Entscheider
+ * (nur mit eingeschaltetem Schalter je Person, 0056). `value` darf `null`
+ * sein: NULL heißt „nicht erfasst" — ein vorbelegtes „Nein" wäre eine
+ * erfundene Antwort. Ein zweiter Klick auf die aktive Wahl nimmt sie zurück.
+ */
+function Chips<T extends string>({
+  value,
+  options,
+  onChange,
+}: {
+  value: T | null;
+  options: { value: T; label: string; neg?: boolean }[];
+  onChange: (v: T | null) => void;
+}) {
+  return (
+    <div className="cm-chips">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          className="cm-chip"
+          data-neg={o.neg ? "" : undefined}
+          aria-pressed={value === o.value}
+          onClick={() => onChange(value === o.value ? null : o.value)}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -450,6 +485,7 @@ export function CallModeRunner({
   untertitel,
   exitHref = "/telefon",
   heute = null,
+  schalter = TELEFON_SCHALTER_AUS,
   defaultStatus = "alle",
 }: {
   leads: PhoneLead[];
@@ -463,6 +499,11 @@ export function CallModeRunner({
   exitHref?: string;
   /** Zähler des Tages vom Server (lib/telefonHeute.ts); `null` = Anruf-Log nicht lesbar. */
   heute?: TelefonHeute | null;
+  /**
+   * Schalter der angemeldeten Person (Einstellungen → Telefon, 0056):
+   * Rückruf-Knopf und Abfragen Gatekeeper/Entscheider. Standard: beides aus.
+   */
+  schalter?: TelefonSchalter;
   /** Statusfilter ohne `?status=`. */
   defaultStatus?: StatusFilter;
 }) {
@@ -1122,6 +1163,9 @@ export function CallModeRunner({
       } else if (e.key === OUTCOME_KEYS.kein_termin) {
         e.preventDefault();
         applyOutcome("kein_termin");
+      } else if (e.key === OUTCOME_KEYS.rueckruf && schalter.rueckruf) {
+        e.preventDefault();
+        openTray("rueckruf");
       }
     }
     window.addEventListener("keydown", onKey);
@@ -1419,8 +1463,60 @@ export function CallModeRunner({
                   </div>
                 )}
 
-                {/* Keine Abfragen „Gatekeeper/Entscheider erreicht?“ mehr (28.11.):
-                    „Termin“ und „Kein Termin“ setzen den Entscheider selbst (N5). */}
+                {/* ── Gatekeeper / Entscheider ──
+                    Seit dem 28.11. standardmäßig aus; jede Person kann die
+                    beiden Abfragen in Einstellungen → Telefon wieder
+                    einschalten (0056). Gatekeeper ist freiwillig. „Termin“
+                    und „Kein Termin“ setzen den Entscheider ohnehin selbst (N5). */}
+                {schalter.gatekeeper && (
+                  <div className="cm-steps">
+                    <div className="cm-step">
+                      <div>
+                        <label className="dialer-label">Gatekeeper erreicht?</label>
+                        <span className="cm-optional">freiwillig</span>
+                      </div>
+                      <Chips
+                        value={current.gatekeeper_reached}
+                        options={[
+                          { value: "nein", label: "Nein", neg: true },
+                          { value: "ja", label: "Über Gatekeeper" },
+                          { value: "direkt", label: "Direkt" },
+                        ]}
+                        onChange={(v) => {
+                          setAndSave(current.id, { gatekeeper_reached: v }, { gatekeeper_reached: v });
+                        }}
+                      />
+                    </div>
+                    <div className="cm-step">
+                      <div>
+                        <label className="dialer-label">Entscheider erreicht?</label>
+                      </div>
+                      <Chips
+                        value={current.decider_reached === null ? null : current.decider_reached ? "ja" : "nein"}
+                        options={[
+                          { value: "ja", label: "Ja" },
+                          { value: "nein", label: "Nein", neg: true },
+                        ]}
+                        onChange={(v) => {
+                          // Kein Entscheider am Apparat ⇒ auch kein Pitch: Die
+                          // Kaskade verhindert die unmögliche Kombination
+                          // „kein Entscheider, aber gepitcht“ in der Zeile.
+                          if (v === "ja") {
+                            setAndSave(current.id, { decider_reached: true }, { decider_reached: true });
+                          } else if (v === "nein") {
+                            setAndSave(
+                              current.id,
+                              { decider_reached: false, pitch_delivered: false },
+                              { decider_reached: false, pitch_delivered: false },
+                            );
+                          } else {
+                            setAndSave(current.id, { decider_reached: null }, { decider_reached: null });
+                          }
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
                 <NotesField
                   key={current.id}
                   value={current.notes}
@@ -1772,7 +1868,7 @@ export function CallModeRunner({
               <Phone size={18} aria-hidden /> Anrufen <span className="tnum">{current.phone}</span>
             </a>
           )}
-          <div className="cm-outs">
+          <div className="cm-outs" data-rueckruf={schalter.rueckruf ? "" : undefined}>
             <button
               type="button"
               className="dialer-outcome"
@@ -1797,6 +1893,23 @@ export function CallModeRunner({
               <Voicemail size={15} /> Nicht erreicht
               <span className="dialer-kbd">{OUTCOME_KEYS.nicht_erreicht}</span>
             </button>
+            {/* Nur mit eingeschaltetem Schalter je Person (Einstellungen →
+                Telefon, 0056). Das Fach „Rückruf vereinbaren“ ist dasselbe
+                wie vor dem 28.11. */}
+            {schalter.rueckruf && (
+              <button
+                type="button"
+                className="dialer-outcome"
+                data-art="rueckruf"
+                aria-expanded={tray === "rueckruf"}
+                disabled={isPending}
+                onClick={() => openTray("rueckruf")}
+              >
+                <span className="dialer-outcome-dot" style={{ background: STATUS_STYLE.rueckruf.color }} />
+                <PhoneForwarded size={15} /> Rückruf
+                <span className="dialer-kbd">{OUTCOME_KEYS.rueckruf}</span>
+              </button>
+            )}
             <button
               type="button"
               className="dialer-outcome"

@@ -9,6 +9,7 @@ import { PhoneListOverview } from "@/components/telefon/PhoneListOverview";
 import { TelModule } from "@/components/telefon/TelModule";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { loadTelefonHeute } from "@/lib/telefonHeute";
+import { loadTelefonSchalter } from "@/lib/telefonSchalter";
 import type { PhoneLead, PhoneList, PhoneListKind } from "@/lib/types";
 import { ArrowLeft, CalendarX, ChevronRight, FileText, Phone, PhoneMissed, Voicemail } from "lucide-react";
 import Link from "next/link";
@@ -216,7 +217,11 @@ export default async function PhoneListPage({
   // Kopfleiste, Warteschlange und Dock bringt der CallModeRunner selbst mit;
   // die Seitenleiste weicht (body[data-dialer]). „Beenden" führt hierher zurück.
   if (sp.modus === "anrufen" || sp.lead) {
-    const heute = await loadTelefonHeute(access, supabase);
+    // Schalter der ANGEMELDETEN Person (0056), nicht der Datensicht.
+    const [heute, schalter] = await Promise.all([
+      loadTelefonHeute(access, supabase),
+      loadTelefonSchalter(supabase, access.user.id),
+    ]);
     return (
       <CallModeRunner
         leads={leads}
@@ -225,6 +230,7 @@ export default async function PhoneListPage({
         // Aus „Heute“ angesprungen: „Beenden“ führt dorthin zurück.
         exitHref={sp.from === "nachfassen" ? "/nachfassen" : `/telefon/${listId}`}
         heute={heute}
+        schalter={{ rueckruf: schalter.rueckruf, gatekeeper: schalter.gatekeeper }}
         defaultStatus="offen"
       />
     );
