@@ -454,6 +454,20 @@ Einstellungen → Telefon, zwei Schalter, **jedes Mitglied für sich selbst**, S
   Anwahlen ohne Termin/Kein Termin.
 - Einspielen: vor oder nach dem Deploy, ganze Datei, danach den Verifikationsblock.
 
+### 0.11 Nummer des Leads in jeder Phase (18. Dezember 2026, keine Migration)
+
+Die Nummer des Leads steht überall, wo ein Termin steht, sobald es eine gibt: Setting- und
+Closing-Liste (Spalte „Nummer"), Kalender (Liste, Karte, Popover), Setting- und Closing-Detail.
+Vorher nur am Telefon-Termin und in „Heute".
+
+- Aufgelöst beim **Lesen**, nicht gespeichert: `ergaenzeLeadNummern()` (`src/lib/leadNummer.ts`)
+  setzt das virtuelle Feld `lead_phone`. Kette wie die Kontaktwege in „Heute":
+  `setting_calls.phone` → `phone_leads.phone` (`source_phone_lead_id`) →
+  `contacts.phone` (`source_contact_id`). Ein Closing erbt über `setting_call_id`.
+- `TerminEvent.phone` = `setting_calls.phone ?? lead_phone` (Setting) bzw. `lead_phone`
+  (Closing). „Nummer fehlt" erscheint weiter nur bei Termin-Art Telefon ohne jede Nummer.
+- Schlägt ein Nachschlag fehl, bleibt die Nummer leer; die Seite lädt trotzdem.
+
 ## 1. Was die App trackt (Lifecycle)
 
 Vertriebs-Funnel eines Teams, zwei Akquise-Kanäle, die in einen gemeinsamen Termin-Funnel münden:

@@ -2,6 +2,7 @@ import { SettingCallEditor } from "@/components/scripts/SettingCallEditor";
 import { getAccessContext, listDataViewUsers } from "@/lib/access";
 import { formatTerminParts } from "@/lib/apptTime";
 import { channelColor, channelLabel } from "@/lib/channels";
+import { ergaenzeLeadNummern, telHref } from "@/lib/leadNummer";
 import { createClient } from "@/lib/supabase/server";
 import type { SettingCall } from "@/lib/types";
 import { BackLink, backTargetFrom } from "@/components/ui/BackLink";
@@ -99,6 +100,12 @@ export default async function SettingCallPage({
     if (l?.notes?.trim()) sourceNotes.push({ label: "Notizen", text: l.notes });
   }
 
+  // Nummer des Leads in jeder Phase: die des Termins, sonst die des
+  // Telefon-Leads oder LinkedIn-Kontakts (src/lib/leadNummer.ts).
+  const mitNummer: SettingCall & { lead_phone?: string | null } = { ...call };
+  await ergaenzeLeadNummern(supabase, [mitNummer], []);
+  const nummer = mitNummer.lead_phone ?? null;
+
   // Kompaktes Termin-Format: Datum ruhig, Uhrzeit hervorgehoben.
   const termin = formatTerminParts(call.appointment_at);
 
@@ -136,11 +143,12 @@ export default async function SettingCallPage({
             </span>
             {/* Rufnummer direkt im Kopf: Wer kurzfristig für einen Kollegen
                 einspringt, findet hier alles, was er zum Wählen braucht —
-                vorher stand an dieser Stelle nur das Wort „Telefon-Termin". */}
-            {call.meeting_kind === "telefon" && !call.meet_link && (
-              call.phone ? (
+                vorher stand an dieser Stelle nur das Wort „Telefon-Termin".
+                Seit 18.12. in jeder Termin-Art, sobald es eine Nummer gibt. */}
+            {(nummer || (call.meeting_kind === "telefon" && !call.meet_link)) && (
+              nummer ? (
                 <a
-                  href={`tel:${call.phone.replace(/[^\d+]/g, "")}`}
+                  href={telHref(nummer)}
                   className="tnum"
                   style={{
                     display: "inline-flex",
@@ -151,7 +159,7 @@ export default async function SettingCallPage({
                   }}
                   title="Anrufen"
                 >
-                  <Phone size={13} style={{ color: "var(--text-muted)" }} /> {call.phone}
+                  <Phone size={13} style={{ color: "var(--text-muted)" }} /> {nummer}
                 </a>
               ) : (
                 <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-3)", color: "var(--warning-fg)" }}>

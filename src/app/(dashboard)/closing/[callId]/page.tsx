@@ -2,11 +2,12 @@ import { ClosingCallEditor } from "@/components/closing/ClosingCallEditor";
 import type { SettingContext } from "@/components/closing/SettingMirror";
 import { getAccessContext, listDataViewUsers } from "@/lib/access";
 import { formatTermin } from "@/lib/apptTime";
+import { ergaenzeLeadNummern, telHref } from "@/lib/leadNummer";
 import { createClient } from "@/lib/supabase/server";
 import type { ClosingCall } from "@/lib/types";
 import { BackLink, backTargetFrom } from "@/components/ui/BackLink";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { CalendarClock } from "lucide-react";
+import { CalendarClock, Phone } from "lucide-react";
 import { notFound } from "next/navigation";
 
 // Closing-Detail: Header + Script-Runner-Editor. Lädt den Call (workspace-
@@ -104,6 +105,12 @@ export default async function ClosingCallPage({
     if (setting) settingContext = setting as SettingContext;
   }
 
+  // Nummer des Leads: Ein Closing hat keine eigene Spalte, sie kommt über
+  // sein Erstgespräch (src/lib/leadNummer.ts).
+  const mitNummer: ClosingCall & { lead_phone?: string | null } = { ...call };
+  await ergaenzeLeadNummern(supabase, [], [mitNummer]);
+  const nummer = mitNummer.lead_phone ?? null;
+
   const termin = formatTermin(call.call_at);
   const status = STATUS_META[call.status];
 
@@ -133,6 +140,22 @@ export default async function ClosingCallPage({
               {termin ?? "Kein Termin"}
             </span>
             {call.company && <span>{call.company}</span>}
+            {nummer && (
+              <a
+                href={telHref(nummer)}
+                className="tnum"
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "var(--sp-3)",
+                  color: "var(--text-primary)",
+                  textDecoration: "none",
+                }}
+                title="Anrufen"
+              >
+                <Phone size={13} style={{ color: "var(--text-muted)" }} /> {nummer}
+              </a>
+            )}
           </span>
         }
       />

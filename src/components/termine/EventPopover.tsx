@@ -251,8 +251,10 @@ export function EventPopover({
         {/* Telefon-Termin: die NUMMER ist der Knopf. Genau dafür gibt es
             `setting_calls.phone` (Migration 0029) — wer kurzfristig für einen
             Kollegen einspringt, hatte hier bisher nur das Wort „Telefon".
-            Ohne Nummer bleibt der stille Hinweis, damit die Lücke auffällt. */}
-        {!event.meetLink && event.meetingKind === "telefon" && (
+            Ohne Nummer bleibt der stille Hinweis, damit die Lücke auffällt.
+            Seit 18.12. steht die Nummer des Leads in JEDER Phase hier, auch
+            neben einem Meet-Link und am Closing (src/lib/leadNummer.ts). */}
+        {(event.phone || (!event.meetLink && event.meetingKind === "telefon")) && (
           <a
             href={event.phone ? `tel:${event.phone.replace(/[^\d+]/g, "")}` : undefined}
             title={event.phone ? "Anrufen" : "Telefon-Termin ohne hinterlegte Nummer"}

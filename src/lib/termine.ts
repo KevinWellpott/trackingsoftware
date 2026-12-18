@@ -63,6 +63,11 @@ export type WithCancellation<T> = T & {
    */
   no_show_resolution?: string | null;
   /**
+   * Nummer des Leads, aufgelöst beim Laden (src/lib/leadNummer.ts) — kein
+   * Feld der Tabelle. Fehlt sie, gilt die Spalte `phone` des Termins.
+   */
+  lead_phone?: string | null;
+  /**
    * Migration 0032 — „die Absage ist überholt, es steht wieder ein Termin".
    * Wird seit dem Rückbau von `setNeuerTermin` geschrieben; davor las die App
    * die Spalte nur (Ablage-Badge, Recycling-Riegel).
@@ -160,9 +165,11 @@ export type TerminEvent = {
   meetLink: string | null;
   meetingKind: "link" | "telefon" | null;
   /**
-   * Rufnummer bei Termin-Art „Telefon" (`setting_calls.phone`, Migration 0029).
-   * Für Closings immer `null` — `closing_calls` hat keine eigene Spalte; das
-   * Closing erbt beim Anlegen nur den Meet-Link.
+   * Nummer des Leads — in JEDER Phase, wenn es sie gibt (18.12.2026).
+   * Zuerst die am Erstgespräch (`setting_calls.phone`, Einwahl bei Termin-Art
+   * „Telefon"), sonst die des Telefon-Leads oder LinkedIn-Kontakts
+   * (`lead_phone`, src/lib/leadNummer.ts). Ein Closing hat keine eigene Spalte
+   * und erbt die Nummer über sein Erstgespräch.
    */
   phone: string | null;
   sourceType: string | null;
@@ -281,7 +288,7 @@ function fromSetting(
     href: `/setting/${c.id}`,
     meetLink: c.meet_link,
     meetingKind: c.meeting_kind,
-    phone: c.phone,
+    phone: c.phone ?? c.lead_phone ?? null,
     sourceType: c.source_type,
     sourceDetail: c.source_detail,
     dealVolume: null,
@@ -345,7 +352,7 @@ function fromClosing(
     href: `/closing/${c.id}`,
     meetLink: c.meet_link,
     meetingKind: null,
-    phone: null,
+    phone: c.lead_phone ?? null,
     sourceType: null,
     sourceDetail: null,
     dealVolume: c.deal_volume,

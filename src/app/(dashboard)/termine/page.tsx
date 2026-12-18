@@ -6,6 +6,7 @@ import { getAccessContext, listDataViewUsers } from "@/lib/access";
 import { berlinDateISO } from "@/lib/apptTime";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllRows } from "@/lib/supabase/fetchAll";
+import { ergaenzeLeadNummern } from "@/lib/leadNummer";
 import type { ClosingCall, SettingCall } from "@/lib/types";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { InfoPopover } from "@/components/ui/InfoPopover";
@@ -201,6 +202,8 @@ export default async function TerminePage({
     }),
     listDataViewUsers(access.workspace_id).catch(() => []),
   ]);
+  // Nummer des Leads an jedem Termin, auch am Closing (src/lib/leadNummer.ts).
+  await ergaenzeLeadNummern(supabase, settings, closings);
 
 
   // ⚠ „HEUTE" KOMMT VOM SERVER UND IST BERLIN — beides ist tragend.

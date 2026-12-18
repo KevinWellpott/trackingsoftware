@@ -31,7 +31,8 @@ import {
   type SettingSegment,
 } from "@/lib/vorgangSegmente";
 import { EUR_FMT } from "@/lib/terminMeta";
-import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Phone, Search } from "lucide-react";
+import { telHref } from "@/lib/leadNummer";
 import {
   ZEIT_PRESETS,
   fensterLabel,
@@ -320,6 +321,7 @@ export function VorgangListe({
               <tr>
                 <th style={{ width: 30 }} aria-label="Erinnerung" />
                 <th>Lead</th>
+                <th>Nummer</th>
                 <th>Stand</th>
                 <th>Termin</th>
                 <th>Gelegt von</th>
@@ -340,7 +342,7 @@ export function VorgangListe({
                   <Fragment key={e.id}>
                     {kopf && (
                       <tr className="vg-gruppe" data-heute={g === today || undefined}>
-                        <td colSpan={7}>
+                        <td colSpan={8}>
                           {gruppenLabel(g, ansicht, today)}
                           <span>{anzahl.toLocaleString("de-DE")}</span>
                         </td>
@@ -417,6 +419,18 @@ export function VorgangZeile({
           {e.company && <span className="co">{e.company}</span>}
           {zusatz && <span className="co">· {zusatz}</span>}
         </Link>
+      </td>
+      {/* Nummer des Leads in jeder Phase (src/lib/leadNummer.ts): am Setting
+          die eigene oder die aus Telefon-Lead/LinkedIn, am Closing die seines
+          Erstgesprächs. */}
+      <td className="num">
+        {e.phone ? (
+          <a href={telHref(e.phone)} className="vg-tel" title="Anrufen">
+            <Phone size={12} aria-hidden /> {e.phone}
+          </a>
+        ) : (
+          <span className="faint">—</span>
+        )}
       </td>
       <td>
         <span className="status" data-tone={ton}>
